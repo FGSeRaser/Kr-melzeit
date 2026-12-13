@@ -312,9 +312,12 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
 
   String _friendly(Object e) {
     final s = e.toString();
+    if (s.contains('Failed host lookup')) {
+      return 'Server nicht erreichbar – Internet für Krümelzeit gesperrt '
+          '(Mobile Daten/Datensparmodus) oder ein privates DNS/Werbeblocker blockt googleapis.com.';
+    }
     if (s.contains('SocketException') ||
         s.contains('ClientException') ||
-        s.contains('Failed host lookup') ||
         s.contains('TimeoutException')) {
       return 'Kein Internet – wird später automatisch abgeglichen.';
     }
