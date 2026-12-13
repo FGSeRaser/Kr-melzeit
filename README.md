@@ -18,12 +18,17 @@ Das Baby-Tagebuch für Eltern – übersichtlich, schnell und familienfreundlich
 
 > Krümelzeit gibt grobe Orientierung und ersetzt keine Beratung durch Hebamme oder Kinderarzt.
 
-## APK bauen
+## ⬇️ Download
 
-Der Ordner `android/` wird nicht mit hochgeladen. GitHub Actions erzeugt ihn bei jedem Build neu und passt ihn mit `tool/patch_android.py` an.
+**[Krümelzeit.apk herunterladen](https://github.com/FGSeRaser/Kr-melzeit/releases/latest/download/Kruemelzeit.apk)**
 
-- **Bei jedem Push auf `main`:** Die APK liegt unter *Actions → letzter Lauf → Artifacts*.
-- **Release:** Einen Tag pushen, z. B. `git tag v1.0.0 && git push --tags`. Dann wird ein Release mit `Kruemelzeit.apk` erstellt, und ältere Releases werden gelöscht.
+Der Link zeigt immer auf die neueste Version. Die APK aufs Android-Handy laden und installieren (eventuell „Installation aus unbekannten Quellen“ erlauben).
+
+## Wie die APK entsteht
+
+Bei jedem Push auf `main` baut GitHub Actions die App automatisch und veröffentlicht sie als neues Release. Ältere Releases werden dabei gelöscht, es bleibt nur das neueste.
+
+Der Ordner `android/` liegt nicht im Repo. Er wird bei jedem Build mit `flutter create` erzeugt und mit `tool/patch_android.py` angepasst (Name, Icon, Erinnerungen, Signatur).
 
 Lokal bauen:
 

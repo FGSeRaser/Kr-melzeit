@@ -3,7 +3,6 @@ name: APK bauen
 on:
   push:
     branches: [main]
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -36,6 +35,13 @@ jobs:
       - name: Tests
         run: flutter test
 
+      - name: Version lesen
+        id: ver
+        run: |
+          V=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          echo "tag=v$V-build${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          echo "name=Krümelzeit $V (Build ${{ github.run_number }})" >> "$GITHUB_OUTPUT"
+
       - name: APK bauen
         run: |
           flutter build apk --release
@@ -46,11 +52,13 @@ jobs:
           name: Kruemelzeit-APK
           path: Kruemelzeit.apk
 
-      - name: Release erstellen (nur bei Tag v*)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Release erstellen
         uses: softprops/action-gh-release@v2
         with:
-          name: Krümelzeit ${{ github.ref_name }}
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: ${{ steps.ver.outputs.name }}
+          target_commitish: ${{ github.sha }}
+          make_latest: true
           files: Kruemelzeit.apk
           body: |
             Krümelzeit – das Baby-Tagebuch für Eltern.
@@ -59,10 +67,9 @@ jobs:
             Von FGSeRaser · https://github.com/FGSeRaser
 
       - name: Alte Releases löschen (nur das neueste bleibt)
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release list --limit 100 --json tagName --jq '.[].tagName' \
-            | grep -vx "${{ github.ref_name }}" \
+            | grep -vx "${{ steps.ver.outputs.tag }}" \
             | while read -r t; do gh release delete "$t" --yes --cleanup-tag; done
