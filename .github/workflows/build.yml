@@ -44,7 +44,9 @@ jobs:
 
       - name: APK bauen
         run: |
-          flutter build apk --release
+          flutter build apk --release \
+            --dart-define=FB_API_KEY=${{ secrets.FB_API_KEY || vars.FB_API_KEY }} \
+            --dart-define=FB_PROJECT_ID=${{ secrets.FB_PROJECT_ID || vars.FB_PROJECT_ID }}
           cp build/app/outputs/flutter-apk/app-release.apk Kruemelzeit.apk
 
       - uses: actions/upload-artifact@v4

@@ -7,6 +7,7 @@ import '../notifications.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'family.dart';
 import 'onboarding.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -57,6 +58,10 @@ class SettingsScreen extends StatelessWidget {
                 ],
               ),
             ),
+
+            // ---------- Mama & Papa ----------
+            const SectionTitle('👨‍👩‍👧 Mama & Papa verbinden'),
+            const FamilyCard(),
 
             // ---------- Schnellwahl ----------
             const SectionTitle('⚡ Schnellwahl-Mengen'),
@@ -287,7 +292,7 @@ class SettingsScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Krümelzeit 1.0.0',
+                  const Text('Krümelzeit 1.2.0',
                       style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
                   const SizedBox(height: 4),
                   const Text('Entwickelt von FGSeRaser'),

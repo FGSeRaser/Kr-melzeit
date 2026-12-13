@@ -1,0 +1,331 @@
+// Mama & Papa verbinden – Oberfläche
+// Von FGSeRaser · https://github.com/FGSeRaser
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../logic.dart';
+import '../sync.dart';
+import '../theme.dart';
+import '../widgets.dart';
+
+/// Karte unter „Mehr“: Verbindung anlegen, beitreten, Status, trennen.
+class FamilyCard extends StatelessWidget {
+  const FamilyCard({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final sync = SyncService.instance;
+    return ListenableBuilder(
+      listenable: sync,
+      builder: (context, _) {
+        if (!sync.configured) {
+          return const KCard(
+            child: Row(
+              children: [
+                EmojiBubble(emoji: '👨‍👩‍👧', color: KColors.sky),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                      'Die Verbindung zwischen zwei Handys ist in dieser Version noch nicht eingerichtet.'),
+                ),
+              ],
+            ),
+          );
+        }
+        if (!sync.connected) return const _NotConnected();
+        return const _Connected();
+      },
+    );
+  }
+}
+
+class _NotConnected extends StatelessWidget {
+  const _NotConnected();
+
+  @override
+  Widget build(BuildContext context) {
+    return KCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Row(
+            children: [
+              EmojiBubble(emoji: '👨‍👩‍👧', color: KColors.sky),
+              SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Verbindet zwei Handys: Beide tragen ein, beide sehen alle Einträge – auch unterwegs.',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          FilledButton.icon(
+            onPressed: () => showCreateFamily(context),
+            icon: const Icon(Icons.add_link_rounded),
+            label: const Text('Verbindung erstellen'),
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => showJoinFamily(context),
+            icon: const Icon(Icons.pin_outlined),
+            label: const Text('Code vom anderen Handy eingeben'),
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Connected extends StatelessWidget {
+  const _Connected();
+
+  @override
+  Widget build(BuildContext context) {
+    final sync = SyncService.instance;
+    final t = Theme.of(context).textTheme;
+    final last = sync.lastSync;
+    final err = sync.error;
+    String status;
+    if (sync.busy) {
+      status = 'Gleiche ab …';
+    } else if (err != null) {
+      status = err;
+    } else if (last != null) {
+      status = 'Zuletzt abgeglichen: ${fmtDayLabel(last, DateTime.now())}, ${fmtTime(last)} Uhr';
+    } else {
+      status = 'Noch nicht abgeglichen';
+    }
+    if (sync.pendingCount > 0 && !sync.busy) {
+      status += ' · ${sync.pendingCount} warten auf Upload';
+    }
+    return KCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const EmojiBubble(emoji: '✅', color: KColors.mint),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Verbunden – dieses Handy: ${sync.who}',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w800, fontSize: 16)),
+                    Text(status, style: t.bodySmall),
+                  ],
+                ),
+              ),
+              if (sync.busy)
+                const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2.5)),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Text('Familien-Code fürs andere Handy:', style: t.labelLarge),
+          const SizedBox(height: 6),
+          InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => _copy(context, sync.prettyCode),
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                color: KColors.sky.withValues(alpha: 0.18),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SelectableText(
+                      sync.prettyCode,
+                      textAlign: TextAlign.center,
+                      style: t.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 2),
+                    ),
+                  ),
+                  const Icon(Icons.copy_rounded),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.tonalIcon(
+                  onPressed: sync.busy ? null : () => sync.syncNow(),
+                  icon: const Icon(Icons.sync_rounded),
+                  label: const Text('Jetzt abgleichen'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              TextButton(
+                onPressed: () async {
+                  if (await confirm(
+                      context,
+                      'Verbindung trennen?',
+                      'Die Einträge bleiben auf diesem Handy. Neue Einträge werden dann nicht mehr abgeglichen.',
+                      ok: 'Trennen')) {
+                    await sync.leave();
+                  }
+                },
+                child: const Text('Trennen'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _copy(BuildContext context, String code) {
+    Clipboard.setData(ClipboardData(text: code));
+    ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Code kopiert ✓')));
+  }
+}
+
+// ---------- Dialoge ----------
+
+class _WhoPicker extends StatelessWidget {
+  final String value;
+  final ValueChanged<String> onChanged;
+  const _WhoPicker({required this.value, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    return SegmentedButton<String>(
+      segments: const [
+        ButtonSegment(value: 'Mama', label: Text('👩 Mama')),
+        ButtonSegment(value: 'Papa', label: Text('👨 Papa')),
+      ],
+      selected: {value},
+      showSelectedIcon: false,
+      onSelectionChanged: (s) => onChanged(s.first),
+    );
+  }
+}
+
+Future<void> showCreateFamily(BuildContext context) async {
+  final sync = SyncService.instance;
+  var who = sync.who;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setState) => AlertDialog(
+        title: const Text('Verbindung erstellen'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('Wer benutzt dieses Handy?'),
+            const SizedBox(height: 10),
+            _WhoPicker(value: who, onChanged: (v) => setState(() => who = v)),
+            const SizedBox(height: 12),
+            const Text(
+                'Danach bekommst du einen Code. Den tippt ihr auf dem anderen Handy unter „Mehr“ ein.'),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Abbrechen')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Erstellen')),
+        ],
+      ),
+    ),
+  );
+  if (ok != true) return;
+  await sync.createFamily(who);
+}
+
+/// Gibt true zurück, wenn das Beitreten geklappt hat.
+Future<bool> showJoinFamily(BuildContext context) async {
+  final sync = SyncService.instance;
+  if (!sync.configured) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Die Verbindung ist in dieser Version noch nicht eingerichtet.')));
+    return false;
+  }
+  final ctrl = TextEditingController();
+  var who = sync.who == 'Mama' ? 'Papa' : 'Mama';
+  String? err;
+  var busy = false;
+  final result = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setState) => AlertDialog(
+        title: const Text('Mit anderem Handy verbinden'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+                'Code vom anderen Handy (dort unter „Mehr“ → „Mama & Papa verbinden“):'),
+            const SizedBox(height: 10),
+            TextField(
+              controller: ctrl,
+              autofocus: true,
+              textCapitalization: TextCapitalization.characters,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 2),
+              decoration: InputDecoration(
+                  hintText: 'ABCD-EFGH-2345', errorText: err, errorMaxLines: 3),
+            ),
+            const SizedBox(height: 14),
+            const Text('Wer benutzt dieses Handy?'),
+            const SizedBox(height: 8),
+            _WhoPicker(value: who, onChanged: (v) => setState(() => who = v)),
+            if (busy) ...[
+              const SizedBox(height: 14),
+              const LinearProgressIndicator(),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: busy ? null : () => Navigator.pop(ctx, false),
+              child: const Text('Abbrechen')),
+          FilledButton(
+            onPressed: busy
+                ? null
+                : () async {
+                    final nav = Navigator.of(ctx);
+                    setState(() {
+                      busy = true;
+                      err = null;
+                    });
+                    final ok = await sync.joinFamily(ctrl.text, who);
+                    if (ok) {
+                      nav.pop(true);
+                    } else {
+                      setState(() {
+                        busy = false;
+                        err = sync.error ?? 'Verbinden hat nicht geklappt.';
+                      });
+                    }
+                  },
+            child: const Text('Verbinden'),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (result == true && context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Verbunden ✓ – Einträge werden jetzt abgeglichen.')));
+  }
+  return result == true;
+}

@@ -12,12 +12,15 @@ import 'screens/onboarding.dart';
 import 'screens/roadmap.dart';
 import 'screens/settings.dart';
 import 'store.dart';
+import 'sync.dart';
 import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppStore.instance.load();
+  AppStore.instance.attachSync();
   await Notifier.init();
+  await SyncService.instance.load();
   runApp(const KruemelzeitApp());
 }
 

@@ -6,6 +6,7 @@ import '../notifications.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'family.dart';
 import 'sheets.dart';
 
 /// Formular für Name, Geburtstag und Ernährung – genutzt beim Start und in den Einstellungen.
@@ -194,9 +195,20 @@ class OnboardingScreen extends StatelessWidget {
             ),
             const SizedBox(height: 26),
             const BabyForm(firstStart: true),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () => showJoinFamily(context),
+              icon: const Icon(Icons.pin_outlined),
+              label: const Text('Schon auf dem anderen Handy eingerichtet? Code eingeben'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
+            ),
             const SizedBox(height: 16),
-            Text('Alle Daten bleiben nur auf diesem Handy.',
-                textAlign: TextAlign.center, style: t.bodySmall),
+            Text(
+                'Die Daten bleiben auf diesem Handy – außer ihr verbindet zwei Handys unter „Mehr“.',
+                textAlign: TextAlign.center,
+                style: t.bodySmall),
           ],
         ),
       ),

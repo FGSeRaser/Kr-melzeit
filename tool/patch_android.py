@@ -41,6 +41,7 @@ def patch_manifest():
     perms = "\n".join(
         f'    <uses-permission android:name="android.permission.{p}"/>'
         for p in [
+            "INTERNET",
             "POST_NOTIFICATIONS",
             "SCHEDULE_EXACT_ALARM",
             "USE_EXACT_ALARM",

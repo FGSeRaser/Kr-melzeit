@@ -7,6 +7,7 @@ import 'data.dart';
 import 'logic.dart';
 import 'models.dart';
 import 'notifications.dart';
+import 'sync.dart';
 
 /// Hält alle Daten der App und speichert sie lokal auf dem Handy.
 class AppStore extends ChangeNotifier {
@@ -55,6 +56,106 @@ class AppStore extends ChangeNotifier {
     }
   }
 
+  /// Verbindet den Store mit der Mama-&-Papa-Verbindung.
+  void attachSync() {
+    final sync = SyncService.instance;
+    sync.exportAll = syncItems;
+    sync.applyRemote = applyRemote;
+  }
+
+  void _out(String key, Map<String, dynamic>? data) =>
+      SyncService.instance.queue(key, data);
+
+  /// Alle abzugleichenden Einträge als Schlüssel → Daten.
+  SyncItems syncItems() {
+    final m = <String, Map<String, dynamic>?>{};
+    final b = baby;
+    if (b != null) m['baby'] = b.toJson();
+    for (final f in feedings) {
+      m['feeding:${f.id}'] = f.toJson();
+    }
+    for (final d in diapers) {
+      m['diaper:${d.id}'] = d.toJson();
+    }
+    for (final w in weights) {
+      m['weight:${w.id}'] = w.toJson();
+    }
+    for (final a in appointments) {
+      m['appt:${a.id}'] = a.toJson();
+    }
+    uStatus.forEach((k, v) => m['u:$k'] = v.toJson());
+    milestonesDone
+        .forEach((k, v) => m['ms:$k'] = {'date': v.toIso8601String()});
+    return m;
+  }
+
+  /// Änderungen vom anderen Handy übernehmen (ohne sie zurückzuschicken).
+  Future<void> applyRemote(SyncItems changes) async {
+    var feedingsChanged = false;
+    final changedAppts = <CustomAppointment>[];
+    final changedU = <String>[];
+    for (final e in changes.entries) {
+      final k = e.key;
+      final d = e.value;
+      try {
+        if (k == 'baby') {
+          if (d != null) baby = Baby.fromJson(d);
+          continue;
+        }
+        final i = k.indexOf(':');
+        if (i < 0) continue;
+        final type = k.substring(0, i);
+        final id = k.substring(i + 1);
+        switch (type) {
+          case 'feeding':
+            feedings.removeWhere((x) => x.id == id);
+            if (d != null) feedings.add(Feeding.fromJson(d));
+            feedingsChanged = true;
+          case 'diaper':
+            diapers.removeWhere((x) => x.id == id);
+            if (d != null) diapers.add(Diaper.fromJson(d));
+          case 'weight':
+            weights.removeWhere((x) => x.id == id);
+            if (d != null) weights.add(WeightEntry.fromJson(d));
+          case 'appt':
+            for (final old in appointments.where((x) => x.id == id).toList()) {
+              await Notifier.cancel(old.notificationId);
+            }
+            appointments.removeWhere((x) => x.id == id);
+            if (d != null) {
+              final a = CustomAppointment.fromJson(d);
+              appointments.add(a);
+              changedAppts.add(a);
+            }
+          case 'u':
+            if (d == null) {
+              uStatus.remove(id);
+            } else {
+              uStatus[id] = UStatus.fromJson(d);
+            }
+            changedU.add(id);
+          case 'ms':
+            final date = d == null ? null : DateTime.tryParse('${d['date']}');
+            if (date == null) {
+              milestonesDone.remove(id);
+            } else {
+              milestonesDone[id] = date;
+            }
+        }
+      } catch (err) {
+        debugPrint('Krümelzeit: Eintrag $k vom anderen Handy unlesbar: $err');
+      }
+    }
+    await _changed();
+    if (feedingsChanged) await rescheduleFeedingReminder();
+    for (final a in changedAppts) {
+      await _scheduleAppointment(a);
+    }
+    for (final c in changedU) {
+      await _scheduleU(c);
+    }
+  }
+
   static List<T> _list<T>(
       dynamic raw, T Function(Map<String, dynamic>) parse) {
     if (raw is! List) return <T>[];
@@ -89,6 +190,7 @@ class AppStore extends ChangeNotifier {
 
   Future<void> setBaby(Baby b) async {
     baby = b;
+    _out('baby', b.toJson());
     await _changed();
     await rescheduleAll();
   }
@@ -104,6 +206,7 @@ class AppStore extends ChangeNotifier {
 
   Future<void> addFeeding(Feeding f) async {
     feedings.add(f);
+    _out('feeding:${f.id}', f.toJson());
     await _changed();
     await rescheduleFeedingReminder();
   }
@@ -111,12 +214,14 @@ class AppStore extends ChangeNotifier {
   Future<void> updateFeeding(Feeding f) async {
     final i = feedings.indexWhere((e) => e.id == f.id);
     if (i >= 0) feedings[i] = f;
+    _out('feeding:${f.id}', f.toJson());
     await _changed();
     await rescheduleFeedingReminder();
   }
 
   Future<void> deleteFeeding(String id) async {
     feedings.removeWhere((e) => e.id == id);
+    _out('feeding:$id', null);
     await _changed();
     await rescheduleFeedingReminder();
   }
@@ -166,11 +271,13 @@ class AppStore extends ChangeNotifier {
 
   Future<void> addDiaper(Diaper d) async {
     diapers.add(d);
+    _out('diaper:${d.id}', d.toJson());
     await _changed();
   }
 
   Future<void> deleteDiaper(String id) async {
     diapers.removeWhere((e) => e.id == id);
+    _out('diaper:$id', null);
     await _changed();
   }
 
@@ -180,11 +287,13 @@ class AppStore extends ChangeNotifier {
 
   Future<void> addWeight(WeightEntry w) async {
     weights.add(w);
+    _out('weight:${w.id}', w.toJson());
     await _changed();
   }
 
   Future<void> deleteWeight(String id) async {
     weights.removeWhere((e) => e.id == id);
+    _out('weight:$id', null);
     await _changed();
   }
 
@@ -197,12 +306,14 @@ class AppStore extends ChangeNotifier {
     } else {
       appointments.add(a);
     }
+    _out('appt:${a.id}', a.toJson());
     await _changed();
     await _scheduleAppointment(a);
   }
 
   Future<void> deleteAppointment(CustomAppointment a) async {
     appointments.removeWhere((e) => e.id == a.id);
+    _out('appt:${a.id}', null);
     await Notifier.cancel(a.notificationId);
     await _changed();
   }
@@ -216,6 +327,7 @@ class AppStore extends ChangeNotifier {
 
   Future<void> setU(String code, UStatus s) async {
     uStatus[code] = s;
+    _out('u:$code', s.toJson());
     await _changed();
     await _scheduleU(code);
   }
@@ -237,11 +349,13 @@ class AppStore extends ChangeNotifier {
 
   Future<void> setMilestone(String id, DateTime date) async {
     milestonesDone[id] = date;
+    _out('ms:$id', {'date': date.toIso8601String()});
     await _changed();
   }
 
   Future<void> unsetMilestone(String id) async {
     milestonesDone.remove(id);
+    _out('ms:$id', null);
     await _changed();
   }
 
@@ -264,6 +378,8 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> resetAll() async {
+    // Zurücksetzen löscht nur dieses Handy – die Familie bleibt beim anderen Handy erhalten
+    await SyncService.instance.leave();
     await Notifier.cancel(Notifier.feedingId);
     for (final a in appointments) {
       await Notifier.cancel(a.notificationId);

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kruemelzeit/data.dart';
 import 'package:kruemelzeit/logic.dart';
 import 'package:kruemelzeit/models.dart';
+import 'package:kruemelzeit/sync.dart';
 
 void main() {
   test('Alter wird verständlich angezeigt', () {
@@ -39,5 +40,12 @@ void main() {
   test('Roadmap-Texte nutzen den Namen', () {
     final m = milestones.firstWhere((e) => e.id == 'objekt');
     expect(m.textFor('Mia').startsWith('Mia fängt jetzt an zu verstehen'), isTrue);
+  });
+
+  test('Familien-Code wird lesbar angezeigt und tolerant eingelesen', () {
+    expect(SyncService.formatCode('ABCDEFGH2345'), 'ABCD-EFGH-2345');
+    expect(SyncService.normalizeCode(' abcd-efgh 2345 '), 'ABCDEFGH2345');
+    expect(SyncService.validCode('ABCDEFGH2345'), isTrue);
+    expect(SyncService.validCode('ABCD'), isFalse);
   });
 }
