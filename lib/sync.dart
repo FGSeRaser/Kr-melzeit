@@ -32,7 +32,16 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   static final SyncService instance = SyncService._();
 
   static const _key = 'kruemelzeit_sync_v1';
+  /// Alle Zeichen, die in Codes vorkommen dürfen (auch ältere Codes).
   static const _alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+  /// Neue Codes nur ohne Verwechsler (kein 2/Z, 5/S, 8/B, U/V).
+  static const _newAlphabet = '345679ACDEFGHJKLMNPQRTWXY';
+
+  /// Zeichen, die beim Abtippen gern verwechselt werden.
+  static const _lookalikes = {
+    '2': 'Z', 'Z': '2', '5': 'S', 'S': '5', '8': 'B', 'B': '8', 'U': 'V', 'V': 'U',
+  };
   static const codeLength = 12;
   static const _interval = Duration(seconds: 20);
 
@@ -53,6 +62,12 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
 
   DateTime? lastSync;
   String? error;
+
+  /// Technische Fehlermeldung (für die Fehlersuche, klein angezeigt).
+  String? errorDetail;
+
+  /// true, sobald alle Einträge dieses Handys auf dem Server liegen.
+  bool get uploaded => connected && lastSync != null && _pending.isEmpty && error == null;
   bool busy = false;
 
   Timer? _timer;
@@ -82,6 +97,21 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
 
   static String normalizeCode(String input) =>
       input.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+
+  /// Mögliche Tippfehler-Varianten (2↔Z, 5↔S, 8↔B, U↔V), höchstens [limit] Stück.
+  static List<String> codeVariants(String c, {int limit = 32}) {
+    final out = <String>[c];
+    for (var i = 0; i < c.length && out.length < limit; i++) {
+      final alt = _lookalikes[c[i]];
+      if (alt == null) continue;
+      final n = out.length;
+      for (var j = 0; j < n && out.length < limit; j++) {
+        final v = out[j];
+        out.add(v.substring(0, i) + alt + v.substring(i + 1));
+      }
+    }
+    return out;
+  }
 
   static bool validCode(String c) =>
       c.length == codeLength && c.split('').every(_alphabet.contains);
@@ -162,8 +192,8 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
 
   static String _newCode() {
     final r = Random.secure();
-    return List.generate(codeLength, (_) => _alphabet[r.nextInt(_alphabet.length)])
-        .join();
+    return List.generate(
+        codeLength, (_) => _newAlphabet[r.nextInt(_newAlphabet.length)]).join();
   }
 
   /// Neue Familie anlegen: alle Einträge dieses Handys werden hochgeladen.
@@ -197,13 +227,22 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     _pending.clear();
     busy = true;
     error = null;
+    errorDetail = null;
     notifyListeners();
     try {
       await _ensureToken();
-      final remoteKeys = await _pull();
+      var remoteKeys = <String>{};
+      for (final v in codeVariants(c)) {
+        familyId = v;
+        _cursor = null;
+        remoteKeys = await _pull();
+        if (remoteKeys.isNotEmpty) break;
+      }
       if (remoteKeys.isEmpty) {
         familyId = oldFamily;
-        error = 'Unter diesem Code wurde nichts gefunden. Bitte Code prüfen.';
+        error = 'Unter diesem Code ist noch nichts gespeichert. '
+            'Auf dem anderen Handy muss unter dem Code „Alles hochgeladen ✓“ stehen. '
+            'Am sichersten den Code per WhatsApp schicken und hier mit „Einfügen“ übernehmen.';
         return false;
       }
       final local = exportAll?.call() ?? <String, Map<String, dynamic>?>{};
@@ -217,6 +256,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     } catch (e) {
       familyId = oldFamily;
       error = _friendly(e);
+      errorDetail = _short(e);
       return false;
     } finally {
       busy = false;
@@ -233,6 +273,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     _pending.clear();
     lastSync = null;
     error = null;
+    errorDetail = null;
     await _save();
     _restartTimer();
     notifyListeners();
@@ -250,9 +291,11 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       await _pull();
       lastSync = DateTime.now();
       error = null;
+      errorDetail = null;
       return true;
     } catch (e) {
       error = _friendly(e);
+      errorDetail = _short(e);
       debugPrint('Krümelzeit-Sync: $e');
       return false;
     } finally {
@@ -260,6 +303,11 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       await _save();
       notifyListeners();
     }
+  }
+
+  static String _short(Object e) {
+    final s = e.toString().replaceAll(RegExp(r'\s+'), ' ');
+    return s.length > 220 ? '${s.substring(0, 220)} …' : s;
   }
 
   String _friendly(Object e) {
@@ -271,7 +319,10 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       return 'Kein Internet – wird später automatisch abgeglichen.';
     }
     if (s.contains('PERMISSION_DENIED') || s.contains('403')) {
-      return 'Kein Zugriff (Firebase-Regeln prüfen).';
+      return 'Kein Zugriff – die Firestore-Regeln erlauben das Speichern nicht.';
+    }
+    if (s.contains('NOT_FOUND') || s.contains(' 404')) {
+      return 'Die Firestore-Datenbank fehlt im Firebase-Projekt.';
     }
     if (s.contains('ADMIN_ONLY_OPERATION') || s.contains('OPERATION_NOT_ALLOWED')) {
       return 'Anonyme Anmeldung ist in Firebase nicht eingeschaltet.';

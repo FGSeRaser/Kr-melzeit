@@ -3,6 +3,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../logic.dart';
 import '../sync.dart';
@@ -92,10 +93,12 @@ class _Connected extends StatelessWidget {
     String status;
     if (sync.busy) {
       status = 'Gleiche ab …';
+    } else if (sync.uploaded) {
+      status = 'Alles hochgeladen ✓ · ${fmtDayLabel(last!, DateTime.now())}, ${fmtTime(last!)} Uhr';
     } else if (err != null) {
       status = err;
     } else if (last != null) {
-      status = 'Zuletzt abgeglichen: ${fmtDayLabel(last, DateTime.now())}, ${fmtTime(last)} Uhr';
+      status = 'Zuletzt abgeglichen: ${fmtDayLabel(last, DateTime.now())}, ${fmtTime(last!)} Uhr';
     } else {
       status = 'Noch nicht abgeglichen';
     }
@@ -118,6 +121,12 @@ class _Connected extends StatelessWidget {
                         style: const TextStyle(
                             fontWeight: FontWeight.w800, fontSize: 16)),
                     Text(status, style: t.bodySmall),
+                    if (!sync.busy && sync.errorDetail != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: SelectableText('Details: ${sync.errorDetail}',
+                            style: t.bodySmall?.copyWith(fontSize: 10.5)),
+                      ),
                   ],
                 ),
               ),
@@ -129,7 +138,11 @@ class _Connected extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 14),
-          Text('Familien-Code fürs andere Handy:', style: t.labelLarge),
+          Text(
+              sync.uploaded
+                  ? 'Familien-Code fürs andere Handy – bereit ✓'
+                  : 'Familien-Code fürs andere Handy (erst nutzen, wenn „Alles hochgeladen ✓“ steht):',
+              style: t.labelLarge),
           const SizedBox(height: 6),
           InkWell(
             borderRadius: BorderRadius.circular(14),
@@ -156,7 +169,16 @@ class _Connected extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => launchUrl(
+              Uri.parse('https://wa.me/?text=${Uri.encodeComponent('Krümelzeit-Code zum Verbinden: ${sync.prettyCode}\n\nIn Krümelzeit unter „Mehr“ → „Code vom anderen Handy eingeben“ → „Einfügen“.')}'),
+              mode: LaunchMode.externalApplication,
+            ),
+            icon: const Icon(Icons.send_rounded),
+            label: const Text('Code per WhatsApp schicken'),
+          ),
+          const SizedBox(height: 8),
           Row(
             children: [
               Expanded(
@@ -282,7 +304,21 @@ Future<bool> showJoinFamily(BuildContext context) async {
               style: const TextStyle(
                   fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 2),
               decoration: InputDecoration(
-                  hintText: 'ABCD-EFGH-2345', errorText: err, errorMaxLines: 3),
+                hintText: 'ABCD-EFGH-2345',
+                errorText: err,
+                errorMaxLines: 6,
+                suffixIcon: IconButton(
+                  tooltip: 'Einfügen',
+                  icon: const Icon(Icons.content_paste_rounded),
+                  onPressed: () async {
+                    final d = await Clipboard.getData(Clipboard.kTextPlain);
+                    final text = d?.text ?? '';
+                    // Code aus einer Nachricht herausfischen (z. B. „…: ABCD-EFGH-2345“)
+                    final m = RegExp(r'[A-Za-z0-9]{4}-[A-Za-z0-9]{4}-[A-Za-z0-9]{4}').firstMatch(text);
+                    setState(() => ctrl.text = (m?.group(0) ?? text).trim().toUpperCase());
+                  },
+                ),
+              ),
             ),
             const SizedBox(height: 14),
             const Text('Wer benutzt dieses Handy?'),
@@ -313,7 +349,9 @@ Future<bool> showJoinFamily(BuildContext context) async {
                     } else {
                       setState(() {
                         busy = false;
-                        err = sync.error ?? 'Verbinden hat nicht geklappt.';
+                        final d = sync.errorDetail;
+                        err = (sync.error ?? 'Verbinden hat nicht geklappt.') +
+                            (d == null ? '' : '\n($d)');
                       });
                     }
                   },

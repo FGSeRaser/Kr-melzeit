@@ -48,4 +48,12 @@ void main() {
     expect(SyncService.validCode('ABCDEFGH2345'), isTrue);
     expect(SyncService.validCode('ABCD'), isFalse);
   });
+
+  test('Tippfehler-Varianten 2/Z werden mit ausprobiert', () {
+    final v = SyncService.codeVariants('N222JRUMBTTJ');
+    expect(v.first, 'N222JRUMBTTJ');
+    expect(v, contains('NZZZJRUMBTTJ'));
+    expect(v, contains('N222JRVMBTTJ'));
+    expect(v.length, lessThanOrEqualTo(32));
+  });
 }
