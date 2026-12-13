@@ -201,13 +201,50 @@ class _NextMealCard extends StatelessWidget {
   }
 }
 
-class _QuickAdd extends StatelessWidget {
+class _QuickAdd extends StatefulWidget {
   const _QuickAdd();
 
-  Future<void> _quick(BuildContext context, Future<Feeding> Function() add) async {
+  @override
+  State<_QuickAdd> createState() => _QuickAddState();
+}
+
+// Gewählte Zeit für den Schnell-Eintrag. Bleibt erhalten, solange die App offen ist
+// (z. B. immer „vor 15 Min“, weil man meist erst nach dem Bäuerchen einträgt).
+int _quickAgoMin = 0; // 0 = jetzt
+DateTime? _quickFixed; // fest gewählte Uhrzeit (gilt nur für den nächsten Eintrag)
+
+class _QuickAddState extends State<_QuickAdd> {
+  DateTime get _quickTime =>
+      _quickFixed ?? DateTime.now().subtract(Duration(minutes: _quickAgoMin));
+
+  String get _quickLabel {
+    final fixed = _quickFixed;
+    if (fixed != null) return 'um ${fmtTime(fixed)} Uhr';
+    if (_quickAgoMin == 0) return 'jetzt';
+    return 'vor $_quickAgoMin Min';
+  }
+
+  Future<void> _pickQuickTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_quickTime),
+      helpText: 'Wann hat sie getrunken?',
+    );
+    if (picked == null) return;
+    final now = DateTime.now();
+    var t = DateTime(now.year, now.month, now.day, picked.hour, picked.minute);
+    if (t.isAfter(now.add(const Duration(minutes: 5)))) {
+      t = t.subtract(const Duration(days: 1));
+    }
+    setState(() => _quickFixed = t);
+  }
+
+  Future<void> _quick(
+      BuildContext context, Future<Feeding> Function(DateTime at) add) async {
     final messenger = ScaffoldMessenger.of(context);
     final store = AppStore.instance;
-    final f = await add();
+    final f = await add(_quickTime);
+    if (mounted) setState(() => _quickFixed = null);
     final next = store.nextFeedingTime;
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(SnackBar(
@@ -232,12 +269,38 @@ class _QuickAdd extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('⚡ Mit einem Tipp eintragen (jetzt)',
+          Text('⚡ Mit einem Tipp eintragen ($_quickLabel)',
               style: Theme.of(context)
                   .textTheme
                   .titleSmall
                   ?.copyWith(fontWeight: FontWeight.w800)),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
+          Text('Wann getrunken?', style: Theme.of(context).textTheme.labelLarge),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              for (final m in const [0, 10, 15, 20, 30])
+                ChoiceChip(
+                  label: Text(m == 0 ? 'Jetzt' : 'vor $m Min'),
+                  selected: _quickFixed == null && _quickAgoMin == m,
+                  onSelected: (_) => setState(() {
+                    _quickFixed = null;
+                    _quickAgoMin = m;
+                  }),
+                ),
+              ChoiceChip(
+                avatar: const Icon(Icons.schedule_rounded, size: 18),
+                label: Text(_quickFixed == null
+                    ? 'Uhrzeit …'
+                    : '${fmtTime(_quickFixed!)} Uhr'),
+                selected: _quickFixed != null,
+                onSelected: (_) => _pickQuickTime(),
+              ),
+            ],
+          ),
+          const Divider(height: 20),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -247,29 +310,29 @@ class _QuickAdd extends StatelessWidget {
                   ActionChip(
                     avatar: const Text('🍼'),
                     label: Text('$p ml'),
-                    onPressed: () => _quick(context, () => store.quickBottle(p)),
+                    onPressed: () => _quick(context, (at) => store.quickBottle(p, at: at)),
                   ),
                 if (lastMl != null && !presets.contains(lastMl))
                   ActionChip(
                     avatar: const Text('↺'),
                     label: Text('wie zuletzt ($lastMl ml)'),
-                    onPressed: () => _quick(context, () => store.quickBottle(lastMl)),
+                    onPressed: () => _quick(context, (at) => store.quickBottle(lastMl, at: at)),
                   ),
               ] else ...[
                 ActionChip(
                   avatar: const Text('🤱'),
                   label: const Text('Links'),
-                  onPressed: () => _quick(context, () => store.quickBreast('L')),
+                  onPressed: () => _quick(context, (at) => store.quickBreast('L', at: at)),
                 ),
                 ActionChip(
                   avatar: const Text('🤱'),
                   label: const Text('Rechts'),
-                  onPressed: () => _quick(context, () => store.quickBreast('R')),
+                  onPressed: () => _quick(context, (at) => store.quickBreast('R', at: at)),
                 ),
                 ActionChip(
                   avatar: const Text('🤱'),
                   label: const Text('Beide'),
-                  onPressed: () => _quick(context, () => store.quickBreast('LR')),
+                  onPressed: () => _quick(context, (at) => store.quickBreast('LR', at: at)),
                 ),
               ],
             ],

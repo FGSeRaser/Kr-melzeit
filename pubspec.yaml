@@ -1,7 +1,7 @@
 name: kruemelzeit
 description: "Krümelzeit – das Baby-Tagebuch für Eltern. Von FGSeRaser (github.com/FGSeRaser)."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ^3.6.0

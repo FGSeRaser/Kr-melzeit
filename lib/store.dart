@@ -121,16 +121,16 @@ class AppStore extends ChangeNotifier {
     await rescheduleFeedingReminder();
   }
 
-  Future<Feeding> quickBottle(int ml) async {
+  Future<Feeding> quickBottle(int ml, {DateTime? at}) async {
     final kind = lastFeeding?.kind == 'muttermilch' ? 'muttermilch' : 'flasche';
-    final f = Feeding(id: newId(), time: DateTime.now(), kind: kind, ml: ml);
+    final f = Feeding(id: newId(), time: at ?? DateTime.now(), kind: kind, ml: ml);
     await addFeeding(f);
     return f;
   }
 
-  Future<Feeding> quickBreast(String side) async {
+  Future<Feeding> quickBreast(String side, {DateTime? at}) async {
     final f = Feeding(
-        id: newId(), time: DateTime.now(), kind: 'stillen', side: side);
+        id: newId(), time: at ?? DateTime.now(), kind: 'stillen', side: side);
     await addFeeding(f);
     return f;
   }
