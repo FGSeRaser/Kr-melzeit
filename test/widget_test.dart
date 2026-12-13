@@ -1,0 +1,43 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kruemelzeit/data.dart';
+import 'package:kruemelzeit/logic.dart';
+import 'package:kruemelzeit/models.dart';
+
+void main() {
+  test('Alter wird verständlich angezeigt', () {
+    expect(ageText(DateTime(2026, 1, 1), DateTime(2026, 3, 5)), '2 Monate und 4 Tage');
+    expect(ageText(DateTime(2026, 1, 1), DateTime(2026, 1, 16)), '2 Wochen und 1 Tag');
+  });
+
+  test('Nächste Mahlzeit: 20 ml um 0:15, nachts 4 Std → 4:15', () {
+    final s = AppSettings(nightIntervalMin: 240);
+    final f = Feeding(id: '1', time: DateTime(2026, 12, 13, 0, 15), kind: 'flasche', ml: 20);
+    expect(FeedingLogic.nextFeeding(f, s), DateTime(2026, 12, 13, 4, 15));
+  });
+
+  test('Einmal wenig getrunken → kein Alarm, nur gelb', () {
+    final baby = Baby(name: 'Mia', birthday: DateTime(2026, 10, 1));
+    final now = DateTime(2026, 12, 13, 20, 0);
+    final feeds = <Feeding>[];
+    for (var d = 5; d >= 1; d--) {
+      for (var h = 0; h < 6; h++) {
+        feeds.add(Feeding(id: '$d$h', time: DateTime(2026, 12, 13 - d, 2 + h * 4), kind: 'flasche', ml: 130));
+      }
+    }
+    feeds.add(Feeding(id: 'x', time: DateTime(2026, 12, 13, 8), kind: 'flasche', ml: 60));
+    final a = FeedingLogic.assess(baby: baby, feedings: feeds, weightKg: 5.0, now: now);
+    expect(a.ampel, isNot(Ampel.orange));
+  });
+
+  test('U2-Zeitraum: 3.–10. Lebenstag', () {
+    final b = DateTime(2026, 12, 1);
+    final u2 = uExams.firstWhere((e) => e.code == 'U2');
+    expect(u2.start(b), DateTime(2026, 12, 3));
+    expect(u2.end(b), DateTime(2026, 12, 10));
+  });
+
+  test('Roadmap-Texte nutzen den Namen', () {
+    final m = milestones.firstWhere((e) => e.id == 'objekt');
+    expect(m.textFor('Mia').startsWith('Mia fängt jetzt an zu verstehen'), isTrue);
+  });
+}

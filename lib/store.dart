@@ -1,0 +1,296 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'data.dart';
+import 'logic.dart';
+import 'models.dart';
+import 'notifications.dart';
+
+/// Hält alle Daten der App und speichert sie lokal auf dem Handy.
+class AppStore extends ChangeNotifier {
+  AppStore._();
+  static final AppStore instance = AppStore._();
+
+  /// Aktiver Tab unten (0 Heute, 1 Verlauf, 2 Termine, 3 Entwicklung, 4 Mehr)
+  static final ValueNotifier<int> tab = ValueNotifier<int>(0);
+
+  static const _key = 'kruemelzeit_v1';
+  SharedPreferences? _prefs;
+
+  Baby? baby;
+  List<Feeding> feedings = [];
+  List<Diaper> diapers = [];
+  List<WeightEntry> weights = [];
+  List<CustomAppointment> appointments = [];
+  Map<String, UStatus> uStatus = {};
+  Map<String, DateTime> milestonesDone = {};
+  AppSettings settings = AppSettings();
+
+  // ---------- Laden & Speichern ----------
+
+  Future<void> load() async {
+    _prefs = await SharedPreferences.getInstance();
+    final raw = _prefs?.getString(_key);
+    if (raw == null) return;
+    try {
+      final j = jsonDecode(raw) as Map<String, dynamic>;
+      final b = j['baby'];
+      baby = b == null ? null : Baby.fromJson(b as Map<String, dynamic>);
+      feedings = _list(j['feedings'], Feeding.fromJson);
+      diapers = _list(j['diapers'], Diaper.fromJson);
+      weights = _list(j['weights'], WeightEntry.fromJson);
+      appointments = _list(j['appointments'], CustomAppointment.fromJson);
+      uStatus = ((j['uStatus'] ?? <String, dynamic>{}) as Map<String, dynamic>).map(
+          (k, v) => MapEntry(k, UStatus.fromJson(v as Map<String, dynamic>)));
+      milestonesDone = ((j['milestones'] ?? <String, dynamic>{}) as Map<String, dynamic>)
+          .map((k, v) => MapEntry(k, DateTime.parse(v as String)));
+      settings = j['settings'] == null
+          ? AppSettings()
+          : AppSettings.fromJson(j['settings'] as Map<String, dynamic>);
+      _sort();
+    } catch (e) {
+      debugPrint('Krümelzeit: Daten konnten nicht geladen werden: $e');
+    }
+  }
+
+  static List<T> _list<T>(
+      dynamic raw, T Function(Map<String, dynamic>) parse) {
+    if (raw is! List) return <T>[];
+    return raw.map((e) => parse(e as Map<String, dynamic>)).toList();
+  }
+
+  Map<String, dynamic> toJson() => {
+        'baby': baby?.toJson(),
+        'feedings': feedings.map((e) => e.toJson()).toList(),
+        'diapers': diapers.map((e) => e.toJson()).toList(),
+        'weights': weights.map((e) => e.toJson()).toList(),
+        'appointments': appointments.map((e) => e.toJson()).toList(),
+        'uStatus': uStatus.map((k, v) => MapEntry(k, v.toJson())),
+        'milestones':
+            milestonesDone.map((k, v) => MapEntry(k, v.toIso8601String())),
+        'settings': settings.toJson(),
+      };
+
+  void _sort() {
+    feedings.sort((a, b) => a.time.compareTo(b.time));
+    diapers.sort((a, b) => a.time.compareTo(b.time));
+    weights.sort((a, b) => a.date.compareTo(b.date));
+  }
+
+  Future<void> _changed() async {
+    _sort();
+    notifyListeners();
+    await _prefs?.setString(_key, jsonEncode(toJson()));
+  }
+
+  // ---------- Baby ----------
+
+  Future<void> setBaby(Baby b) async {
+    baby = b;
+    await _changed();
+    await rescheduleAll();
+  }
+
+  // ---------- Mahlzeiten ----------
+
+  Feeding? get lastFeeding => feedings.isEmpty ? null : feedings.last;
+
+  DateTime? get nextFeedingTime =>
+      FeedingLogic.nextFeeding(lastFeeding, settings);
+
+  int dayTotal(DateTime day) => FeedingLogic.dayTotal(feedings, day);
+
+  Future<void> addFeeding(Feeding f) async {
+    feedings.add(f);
+    await _changed();
+    await rescheduleFeedingReminder();
+  }
+
+  Future<void> updateFeeding(Feeding f) async {
+    final i = feedings.indexWhere((e) => e.id == f.id);
+    if (i >= 0) feedings[i] = f;
+    await _changed();
+    await rescheduleFeedingReminder();
+  }
+
+  Future<void> deleteFeeding(String id) async {
+    feedings.removeWhere((e) => e.id == id);
+    await _changed();
+    await rescheduleFeedingReminder();
+  }
+
+  Future<Feeding> quickBottle(int ml) async {
+    final kind = lastFeeding?.kind == 'muttermilch' ? 'muttermilch' : 'flasche';
+    final f = Feeding(id: newId(), time: DateTime.now(), kind: kind, ml: ml);
+    await addFeeding(f);
+    return f;
+  }
+
+  Future<Feeding> quickBreast(String side) async {
+    final f = Feeding(
+        id: newId(), time: DateTime.now(), kind: 'stillen', side: side);
+    await addFeeding(f);
+    return f;
+  }
+
+  Future<void> rescheduleFeedingReminder() async {
+    await Notifier.cancel(Notifier.feedingId);
+    if (!settings.remindersOn) return;
+    final next = nextFeedingTime;
+    if (next == null) return;
+    final at = next.subtract(Duration(minutes: settings.preWarnMin));
+    if (!at.isAfter(DateTime.now())) return;
+    await Notifier.scheduleFeeding(
+      at: at,
+      mealTime: next,
+      name: baby?.displayName ?? 'Dein Baby',
+      mode: settings.reminderMode,
+      preWarn: settings.preWarnMin > 0,
+    );
+  }
+
+  Future<void> snooze(int minutes) async {
+    await Notifier.scheduleSnooze(baby?.displayName ?? 'dein Baby',
+        settings.reminderMode, DateTime.now().add(Duration(minutes: minutes)));
+  }
+
+  Future<void> setRemindersOn(bool on) async {
+    settings.remindersOn = on;
+    await _changed();
+    await rescheduleFeedingReminder();
+  }
+
+  // ---------- Windeln ----------
+
+  Future<void> addDiaper(Diaper d) async {
+    diapers.add(d);
+    await _changed();
+  }
+
+  Future<void> deleteDiaper(String id) async {
+    diapers.removeWhere((e) => e.id == id);
+    await _changed();
+  }
+
+  // ---------- Gewicht ----------
+
+  double? get latestWeight => weights.isEmpty ? null : weights.last.kg;
+
+  Future<void> addWeight(WeightEntry w) async {
+    weights.add(w);
+    await _changed();
+  }
+
+  Future<void> deleteWeight(String id) async {
+    weights.removeWhere((e) => e.id == id);
+    await _changed();
+  }
+
+  // ---------- Termine ----------
+
+  Future<void> saveAppointment(CustomAppointment a) async {
+    final i = appointments.indexWhere((e) => e.id == a.id);
+    if (i >= 0) {
+      appointments[i] = a;
+    } else {
+      appointments.add(a);
+    }
+    await _changed();
+    await _scheduleAppointment(a);
+  }
+
+  Future<void> deleteAppointment(CustomAppointment a) async {
+    appointments.removeWhere((e) => e.id == a.id);
+    await Notifier.cancel(a.notificationId);
+    await _changed();
+  }
+
+  Future<void> _scheduleAppointment(CustomAppointment a) async {
+    await Notifier.cancel(a.notificationId);
+    if (settings.apptReminders && a.remind) {
+      await Notifier.scheduleAppointment(a.notificationId, a.title, a.when);
+    }
+  }
+
+  Future<void> setU(String code, UStatus s) async {
+    uStatus[code] = s;
+    await _changed();
+    await _scheduleU(code);
+  }
+
+  Future<void> _scheduleU(String code) async {
+    final idx = uExams.indexWhere((e) => e.code == code);
+    if (idx < 0) return;
+    final id = 100 + idx;
+    await Notifier.cancel(id);
+    final s = uStatus[code];
+    final when = s?.when;
+    if (settings.apptReminders && s != null && !s.done && when != null) {
+      await Notifier.scheduleAppointment(
+          id, 'Vorsorge-Untersuchung $code (gelbes Heft mitnehmen)', when);
+    }
+  }
+
+  // ---------- Entwicklung ----------
+
+  Future<void> setMilestone(String id, DateTime date) async {
+    milestonesDone[id] = date;
+    await _changed();
+  }
+
+  Future<void> unsetMilestone(String id) async {
+    milestonesDone.remove(id);
+    await _changed();
+  }
+
+  // ---------- Einstellungen ----------
+
+  Future<void> updateSettings(void Function(AppSettings s) change) async {
+    change(settings);
+    await _changed();
+    await rescheduleAll();
+  }
+
+  Future<void> rescheduleAll() async {
+    await rescheduleFeedingReminder();
+    for (final a in appointments) {
+      await _scheduleAppointment(a);
+    }
+    for (final e in uExams) {
+      await _scheduleU(e.code);
+    }
+  }
+
+  Future<void> resetAll() async {
+    await Notifier.cancel(Notifier.feedingId);
+    for (final a in appointments) {
+      await Notifier.cancel(a.notificationId);
+    }
+    for (var i = 0; i < uExams.length; i++) {
+      await Notifier.cancel(100 + i);
+    }
+    baby = null;
+    feedings = [];
+    diapers = [];
+    weights = [];
+    appointments = [];
+    uStatus = {};
+    milestonesDone = {};
+    settings = AppSettings();
+    tab.value = 0;
+    await _changed();
+  }
+
+  /// Alle Einträge eines Tages (Mahlzeiten + Windeln), neueste zuerst.
+  List<Object> entriesOn(DateTime day) {
+    final list = <Object>[
+      ...feedings.where((f) => sameDay(f.time, day)),
+      ...diapers.where((d) => sameDay(d.time, day)),
+    ];
+    DateTime t(Object o) => o is Feeding ? o.time : (o as Diaper).time;
+    list.sort((a, b) => t(b).compareTo(t(a)));
+    return list;
+  }
+}
