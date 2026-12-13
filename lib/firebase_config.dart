@@ -10,8 +10,10 @@
 //   flutter build apk --dart-define=FB_API_KEY=... --dart-define=FB_PROJECT_ID=...
 
 class FirebaseConfig {
-  static const String apiKey = String.fromEnvironment('FB_API_KEY');
-  static const String projectId = String.fromEnvironment('FB_PROJECT_ID');
+  static const String apiKey = String.fromEnvironment('FB_API_KEY',
+      defaultValue: 'AIzaSyDFV6iTuftiCPVWMAvqkoC3RrgffManpNo');
+  static const String projectId =
+      String.fromEnvironment('FB_PROJECT_ID', defaultValue: 'kruemelzeit');
 
   static bool get isSet => apiKey.isNotEmpty && projectId.isNotEmpty;
 }
