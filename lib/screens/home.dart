@@ -8,6 +8,7 @@ import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'appointments.dart';
 import 'sheets.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -479,7 +480,9 @@ class _UpNext extends StatelessWidget {
     final u = nextU(baby.birthday, store.uStatus, now);
     if (u != null) {
       tiles.add(_tile(context, '🩺', u.stateColor(now),
-          '${u.exam.code} · ${u.stateText(now)}', 'Zeitraum: ${u.windowText}', 2));
+          '${u.exam.code} · ${u.stateText(now)}',
+          'Zeitraum: ${u.windowText}${(u.status?.questions ?? const <Question>[]).isEmpty ? '' : '\n${questionSummary(u.status!.questions)}'}',
+          2));
     }
 
     final appts = store.appointments.where((a) => a.when.isAfter(now)).toList()
@@ -487,7 +490,9 @@ class _UpNext extends StatelessWidget {
     if (appts.isNotEmpty) {
       final a = appts.first;
       tiles.add(_tile(context, '📅', KColors.sky, a.title,
-          '${fmtDayLabel(a.when, now)}, ${fmtDate(a.when)} um ${fmtTime(a.when)} Uhr', 2));
+          '${fmtDayLabel(a.when, now)}, ${fmtDate(a.when)} um ${fmtTime(a.when)} Uhr'
+          '${a.questions.isEmpty ? '' : '\n${questionSummary(a.questions)}'}',
+          2));
     }
 
     final current = currentMilestones(baby, store.milestonesDone, now);
@@ -511,7 +516,7 @@ class _UpNext extends StatelessWidget {
     return ListTile(
       leading: EmojiBubble(emoji: emoji, color: color),
       title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-      subtitle: Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis),
+      subtitle: Text(subtitle, maxLines: 3, overflow: TextOverflow.ellipsis),
       trailing: const Icon(Icons.chevron_right_rounded),
       onTap: () => AppStore.tab.value = tab,
     );
@@ -541,18 +546,23 @@ class EntryList extends StatelessWidget {
                     size: 40),
                 title: Text(e.amountText,
                     style: const TextStyle(fontWeight: FontWeight.w800)),
-                subtitle: Text(e.note.isEmpty ? e.label : '${e.label} · ${e.note}',
-                    maxLines: 2, overflow: TextOverflow.ellipsis),
+                subtitle: _EntrySubtitle(
+                    main: e.note.isEmpty ? e.label : '${e.label} · ${e.note}',
+                    meta: e.meta.describe(e.time)),
+                isThreeLine: e.meta.describe(e.time).isNotEmpty,
                 trailing: Text(fmtTime(e.time),
-                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
                 onTap: () => showKSheet(context, FeedingSheet(existing: e)),
               )
             else if (e is Diaper)
               ListTile(
                 leading: EmojiBubble(emoji: e.emoji, color: KColors.sky, size: 40),
                 title: Text(e.label),
+                subtitle: e.meta.describe(e.time).isEmpty
+                    ? null
+                    : _EntrySubtitle(main: null, meta: e.meta.describe(e.time)),
                 trailing: Text(fmtTime(e.time),
-                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
                 onTap: () async {
                   if (await confirm(context, 'Windel-Eintrag löschen?',
                       '${e.label} um ${fmtTime(e.time)} Uhr wird gelöscht.')) {
@@ -562,6 +572,28 @@ class EntryList extends StatelessWidget {
               ),
         ],
       ),
+    );
+  }
+}
+
+/// Untertitel eines Eintrags: Art/Notiz plus „Papa · hinzugefügt 11:55“.
+class _EntrySubtitle extends StatelessWidget {
+  final String? main;
+  final String meta;
+  const _EntrySubtitle({required this.main, required this.meta});
+
+  @override
+  Widget build(BuildContext context) {
+    final m = main;
+    final small = Theme.of(context).textTheme.bodySmall?.copyWith(
+        color: Theme.of(context).colorScheme.onSurfaceVariant);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (m != null) Text(m, maxLines: 2, overflow: TextOverflow.ellipsis),
+        if (meta.isNotEmpty) Text(meta, style: small),
+      ],
     );
   }
 }

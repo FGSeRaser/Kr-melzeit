@@ -56,4 +56,21 @@ void main() {
     expect(v, contains('N222JRVMBTTJ'));
     expect(v.length, lessThanOrEqualTo(32));
   });
+
+  test('Wer/wann eingetragen wird angezeigt', () {
+    final m = EntryMeta(createdAt: DateTime(2026, 12, 16, 11, 55), by: 'Papa');
+    expect(m.describe(DateTime(2026, 12, 16, 11, 53)), 'Papa · hinzugefügt 11:55');
+    final f = Feeding(id: '1', time: DateTime(2026, 12, 16, 11, 53), kind: 'flasche', ml: 70, meta: m);
+    final back = Feeding.fromJson(f.toJson());
+    expect(back.meta.by, 'Papa');
+    expect(back.meta.createdAt, DateTime(2026, 12, 16, 11, 55));
+  });
+
+  test('Fragen bleiben beim Speichern erhalten', () {
+    final u = UStatus(questions: [Question(text: 'Trinkt sie genug?', by: 'Mama')]);
+    final back = UStatus.fromJson(u.toJson());
+    expect(back.questions.single.text, 'Trinkt sie genug?');
+    expect(back.questions.single.by, 'Mama');
+    expect(UStatus.fromJson({}).questions, isEmpty);
+  });
 }

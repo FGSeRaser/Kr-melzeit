@@ -83,6 +83,13 @@ class _FeedingSheetState extends State<FeedingSheet> {
             widget.existing == null ? 'Mahlzeit eintragen' : 'Mahlzeit bearbeiten',
             style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
           ),
+          if (widget.existing != null &&
+              widget.existing!.meta.describe(widget.existing!.time).isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(widget.existing!.meta.describe(widget.existing!.time),
+                  style: t.bodySmall),
+            ),
           const SizedBox(height: 16),
           SegmentedButton<String>(
             segments: const [

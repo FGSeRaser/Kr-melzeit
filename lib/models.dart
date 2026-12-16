@@ -4,6 +4,76 @@ String newId() => DateTime.now().microsecondsSinceEpoch.toString();
 
 DateTime? _date(dynamic v) => v == null ? null : DateTime.tryParse(v as String);
 
+/// Wer hat einen Eintrag wann gespeichert (und ggf. geändert).
+class EntryMeta {
+  DateTime? createdAt;
+  String? by;
+  DateTime? editedAt;
+  String? editedBy;
+
+  EntryMeta({this.createdAt, this.by, this.editedAt, this.editedBy});
+
+  Map<String, dynamic> toJson() => {
+        if (createdAt != null) 'createdAt': createdAt!.toIso8601String(),
+        if (by != null) 'by': by,
+        if (editedAt != null) 'editedAt': editedAt!.toIso8601String(),
+        if (editedBy != null) 'editedBy': editedBy,
+      };
+
+  factory EntryMeta.fromJson(Map<String, dynamic> j) => EntryMeta(
+        createdAt: _date(j['createdAt']),
+        by: j['by'] as String?,
+        editedAt: _date(j['editedAt']),
+        editedBy: j['editedBy'] as String?,
+      );
+
+  /// z. B. „Papa · hinzugefügt 11:55“ oder „hinzugefügt 11:55 · geändert 12:10 (Mama)“
+  String describe(DateTime entryTime) {
+    final parts = <String>[];
+    final b = by;
+    if (b != null && b.isNotEmpty) parts.add(b);
+    final c = createdAt;
+    if (c != null) {
+      final sameDay = c.year == entryTime.year && c.month == entryTime.month && c.day == entryTime.day;
+      final t = '${c.hour.toString().padLeft(2, '0')}:${c.minute.toString().padLeft(2, '0')}';
+      parts.add(sameDay
+          ? 'hinzugefügt $t'
+          : 'hinzugefügt ${c.day.toString().padLeft(2, '0')}.${c.month.toString().padLeft(2, '0')}. $t');
+    }
+    final e = editedAt;
+    if (e != null) {
+      final t = '${e.hour.toString().padLeft(2, '0')}:${e.minute.toString().padLeft(2, '0')}';
+      final eb = editedBy;
+      parts.add(eb == null || eb.isEmpty ? 'geändert $t' : 'geändert $t ($eb)');
+    }
+    return parts.join(' · ');
+  }
+}
+
+/// Eine Frage, die man beim Termin stellen möchte.
+class Question {
+  String text;
+  bool done;
+  String? by;
+
+  Question({required this.text, this.done = false, this.by});
+
+  Map<String, dynamic> toJson() =>
+      {'text': text, 'done': done, if (by != null) 'by': by};
+
+  factory Question.fromJson(Map<String, dynamic> j) => Question(
+        text: (j['text'] ?? '') as String,
+        done: (j['done'] ?? false) as bool,
+        by: j['by'] as String?,
+      );
+
+  Question copy() => Question(text: text, done: done, by: by);
+}
+
+List<Question> _questions(dynamic raw) => raw is List
+    ? raw.map((e) => Question.fromJson(e as Map<String, dynamic>)).toList()
+    : <Question>[];
+
 class Baby {
   String name;
   DateTime birthday;
@@ -46,6 +116,7 @@ class Feeding {
   /// L, R, LR
   String? side;
   String note;
+  EntryMeta meta;
 
   Feeding({
     required this.id,
@@ -55,7 +126,18 @@ class Feeding {
     this.minutes,
     this.side,
     this.note = '',
-  });
+    EntryMeta? meta,
+  }) : meta = meta ?? EntryMeta();
+
+  /// Die eigentlichen Daten ohne „wer/wann eingetragen“ – zum Vergleichen.
+  Map<String, dynamic> coreJson() => {
+        'time': time.toIso8601String(),
+        'kind': kind,
+        'ml': ml,
+        'minutes': minutes,
+        'side': side,
+        'note': note,
+      };
 
   bool get isBreast => kind == 'stillen';
 
@@ -86,6 +168,7 @@ class Feeding {
         'minutes': minutes,
         'side': side,
         'note': note,
+        ...meta.toJson(),
       };
 
   factory Feeding.fromJson(Map<String, dynamic> j) => Feeding(
@@ -96,6 +179,7 @@ class Feeding {
         minutes: (j['minutes'] as num?)?.toInt(),
         side: j['side'] as String?,
         note: (j['note'] ?? '') as String,
+        meta: EntryMeta.fromJson(j),
       );
 }
 
@@ -106,7 +190,10 @@ class Diaper {
   /// nass, voll, beides
   String kind;
 
-  Diaper({required this.id, required this.time, required this.kind});
+  EntryMeta meta;
+
+  Diaper({required this.id, required this.time, required this.kind, EntryMeta? meta})
+      : meta = meta ?? EntryMeta();
 
   bool get isWet => kind != 'voll';
 
@@ -123,12 +210,13 @@ class Diaper {
           : 'Nass + voll';
 
   Map<String, dynamic> toJson() =>
-      {'id': id, 'time': time.toIso8601String(), 'kind': kind};
+      {'id': id, 'time': time.toIso8601String(), 'kind': kind, ...meta.toJson()};
 
   factory Diaper.fromJson(Map<String, dynamic> j) => Diaper(
         id: (j['id'] ?? newId()) as String,
         time: _date(j['time']) ?? DateTime.now(),
         kind: (j['kind'] ?? 'nass') as String,
+        meta: EntryMeta.fromJson(j),
       );
 }
 
@@ -137,15 +225,19 @@ class WeightEntry {
   DateTime date;
   double kg;
 
-  WeightEntry({required this.id, required this.date, required this.kg});
+  EntryMeta meta;
+
+  WeightEntry({required this.id, required this.date, required this.kg, EntryMeta? meta})
+      : meta = meta ?? EntryMeta();
 
   Map<String, dynamic> toJson() =>
-      {'id': id, 'date': date.toIso8601String(), 'kg': kg};
+      {'id': id, 'date': date.toIso8601String(), 'kg': kg, ...meta.toJson()};
 
   factory WeightEntry.fromJson(Map<String, dynamic> j) => WeightEntry(
         id: (j['id'] ?? newId()) as String,
         date: _date(j['date']) ?? DateTime.now(),
         kg: (j['kg'] as num?)?.toDouble() ?? 0,
+        meta: EntryMeta.fromJson(j),
       );
 }
 
@@ -157,6 +249,7 @@ class CustomAppointment {
   DateTime when;
   String note;
   bool remind;
+  List<Question> questions;
 
   CustomAppointment({
     required this.id,
@@ -164,7 +257,8 @@ class CustomAppointment {
     required this.when,
     this.note = '',
     this.remind = true,
-  });
+    List<Question>? questions,
+  }) : questions = questions ?? [];
 
   int get notificationId => 2000 + (id.hashCode & 0x7ffff);
 
@@ -174,6 +268,7 @@ class CustomAppointment {
         'when': when.toIso8601String(),
         'note': note,
         'remind': remind,
+        'questions': questions.map((q) => q.toJson()).toList(),
       };
 
   factory CustomAppointment.fromJson(Map<String, dynamic> j) =>
@@ -183,6 +278,7 @@ class CustomAppointment {
         when: _date(j['when']) ?? DateTime.now(),
         note: (j['note'] ?? '') as String,
         remind: (j['remind'] ?? true) as bool,
+        questions: _questions(j['questions']),
       );
 }
 
@@ -191,15 +287,23 @@ class UStatus {
   bool done;
   String note;
 
-  UStatus({this.when, this.done = false, this.note = ''});
+  List<Question> questions;
 
-  Map<String, dynamic> toJson() =>
-      {'when': when?.toIso8601String(), 'done': done, 'note': note};
+  UStatus({this.when, this.done = false, this.note = '', List<Question>? questions})
+      : questions = questions ?? [];
+
+  Map<String, dynamic> toJson() => {
+        'when': when?.toIso8601String(),
+        'done': done,
+        'note': note,
+        'questions': questions.map((q) => q.toJson()).toList(),
+      };
 
   factory UStatus.fromJson(Map<String, dynamic> j) => UStatus(
         when: _date(j['when']),
         done: (j['done'] ?? false) as bool,
         note: (j['note'] ?? '') as String,
+        questions: _questions(j['questions']),
       );
 }
 

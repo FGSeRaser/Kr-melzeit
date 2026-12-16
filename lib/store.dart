@@ -204,7 +204,19 @@ class AppStore extends ChangeNotifier {
 
   int dayTotal(DateTime day) => FeedingLogic.dayTotal(feedings, day);
 
+  /// „Mama“/„Papa“, wenn die Handys verbunden sind – sonst null.
+  String? get me {
+    final sync = SyncService.instance;
+    return sync.connected ? sync.who : null;
+  }
+
+  void _stampNew(EntryMeta m) {
+    m.createdAt ??= DateTime.now();
+    m.by ??= me;
+  }
+
   Future<void> addFeeding(Feeding f) async {
+    _stampNew(f.meta);
     feedings.add(f);
     _out('feeding:${f.id}', f.toJson());
     await _changed();
@@ -213,7 +225,20 @@ class AppStore extends ChangeNotifier {
 
   Future<void> updateFeeding(Feeding f) async {
     final i = feedings.indexWhere((e) => e.id == f.id);
-    if (i >= 0) feedings[i] = f;
+    if (i >= 0) {
+      final old = feedings[i];
+      f.meta
+        ..createdAt = old.meta.createdAt
+        ..by = old.meta.by
+        ..editedAt = old.meta.editedAt
+        ..editedBy = old.meta.editedBy;
+      if (jsonEncode(old.coreJson()) != jsonEncode(f.coreJson())) {
+        f.meta
+          ..editedAt = DateTime.now()
+          ..editedBy = me;
+      }
+      feedings[i] = f;
+    }
     _out('feeding:${f.id}', f.toJson());
     await _changed();
     await rescheduleFeedingReminder();
@@ -270,6 +295,7 @@ class AppStore extends ChangeNotifier {
   // ---------- Windeln ----------
 
   Future<void> addDiaper(Diaper d) async {
+    _stampNew(d.meta);
     diapers.add(d);
     _out('diaper:${d.id}', d.toJson());
     await _changed();
@@ -286,6 +312,7 @@ class AppStore extends ChangeNotifier {
   double? get latestWeight => weights.isEmpty ? null : weights.last.kg;
 
   Future<void> addWeight(WeightEntry w) async {
+    _stampNew(w.meta);
     weights.add(w);
     _out('weight:${w.id}', w.toJson());
     await _changed();
@@ -321,8 +348,15 @@ class AppStore extends ChangeNotifier {
   Future<void> _scheduleAppointment(CustomAppointment a) async {
     await Notifier.cancel(a.notificationId);
     if (settings.apptReminders && a.remind) {
-      await Notifier.scheduleAppointment(a.notificationId, a.title, a.when);
+      await Notifier.scheduleAppointment(
+          a.notificationId, '${a.title}${_openQ(a.questions)}', a.when);
     }
+  }
+
+  static String _openQ(List<Question> qs) {
+    final n = qs.where((q) => !q.done).length;
+    if (n == 0) return '';
+    return n == 1 ? ' · 1 Frage notiert' : ' · $n Fragen notiert';
   }
 
   Future<void> setU(String code, UStatus s) async {
@@ -341,7 +375,7 @@ class AppStore extends ChangeNotifier {
     final when = s?.when;
     if (settings.apptReminders && s != null && !s.done && when != null) {
       await Notifier.scheduleAppointment(
-          id, 'Vorsorge-Untersuchung $code (gelbes Heft mitnehmen)', when);
+          id, 'Vorsorge-Untersuchung $code (gelbes Heft mitnehmen)${_openQ(s.questions)}', when);
     }
   }
 

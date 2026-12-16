@@ -29,6 +29,12 @@ class AppointmentsScreen extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
           children: [
             const PageHeader('Termine', 'Vorsorge und alles, was ansteht'),
+            FilledButton.icon(
+              onPressed: () => showAddQuestion(context),
+              icon: const Text('❓', style: TextStyle(fontSize: 18)),
+              label: const Text('Frage für den nächsten Termin notieren'),
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+            ),
             SectionTitle(
               '📅 Eigene Termine',
               trailing: FilledButton.tonalIcon(
@@ -92,6 +98,7 @@ class _ApptTile extends StatelessWidget {
       title: Text(a.title, style: const TextStyle(fontWeight: FontWeight.w700)),
       subtitle: Text(
         '${fmtDayLabel(a.when, now)}, ${fmtDate(a.when)} · ${fmtTime(a.when)} Uhr'
+        '${a.questions.isEmpty ? '' : '\n${questionSummary(a.questions)}'}'
         '${a.note.isEmpty ? '' : '\n${a.note}'}',
       ),
       trailing: Icon(a.remind ? Icons.notifications_active_outlined : Icons.notifications_off_outlined),
@@ -110,6 +117,7 @@ class _UCard extends StatelessWidget {
     final c = u.stateColor(now);
     final state = u.state(now);
     final note = u.status?.note ?? '';
+    final qs = u.status?.questions ?? const <Question>[];
     return KCard(
       onTap: () => showKSheet(context, USheet(u: u)),
       child: Row(
@@ -140,6 +148,7 @@ class _UCard extends StatelessWidget {
                     color: state == 'vorbei' ? null : HSLColor.fromColor(c).withLightness(isDark(context) ? 0.7 : 0.38).toColor(),
                   ),
                 ),
+                if (qs.isNotEmpty) Text(questionSummary(qs)),
                 if (note.isNotEmpty)
                   Text('📝 $note', maxLines: 2, overflow: TextOverflow.ellipsis),
               ],
@@ -186,6 +195,7 @@ class _USheetState extends State<USheet> {
   DateTime? when;
   bool done = false;
   final note = TextEditingController();
+  List<Question> questions = [];
 
   @override
   void initState() {
@@ -194,6 +204,7 @@ class _USheetState extends State<USheet> {
     when = s?.when;
     done = s?.done ?? false;
     note.text = s?.note ?? '';
+    questions = [for (final q in s?.questions ?? const <Question>[]) q.copy()];
   }
 
   @override
@@ -258,6 +269,11 @@ class _USheetState extends State<USheet> {
             title: const Text('Erledigt ✓'),
             contentPadding: const EdgeInsets.symmetric(horizontal: 4),
           ),
+          QuestionsEditor(
+            questions: questions,
+            onChanged: () => setState(() {}),
+          ),
+          const SizedBox(height: 12),
           TextField(
             controller: note,
             maxLines: 3,
@@ -270,7 +286,11 @@ class _USheetState extends State<USheet> {
             onPressed: () async {
               final nav = Navigator.of(context);
               await AppStore.instance.setU(u.exam.code,
-                  UStatus(when: when, done: done, note: note.text.trim()));
+                  UStatus(
+                      when: when,
+                      done: done,
+                      note: note.text.trim(),
+                      questions: questions));
               nav.pop();
             },
             icon: const Icon(Icons.check_rounded),
@@ -298,6 +318,7 @@ class _AppointmentSheetState extends State<AppointmentSheet> {
   final note = TextEditingController();
   late DateTime when;
   bool remind = true;
+  List<Question> questions = [];
 
   static const suggestions = [
     'Hebamme',
@@ -317,6 +338,7 @@ class _AppointmentSheetState extends State<AppointmentSheet> {
     title.text = e?.title ?? '';
     note.text = e?.note ?? '';
     remind = e?.remind ?? true;
+    questions = [for (final q in e?.questions ?? const <Question>[]) q.copy()];
   }
 
   @override
@@ -375,6 +397,11 @@ class _AppointmentSheetState extends State<AppointmentSheet> {
             ),
           ),
           const SizedBox(height: 10),
+          QuestionsEditor(
+            questions: questions,
+            onChanged: () => setState(() {}),
+          ),
+          const SizedBox(height: 12),
           TextField(
             controller: note,
             maxLines: 2,
@@ -422,7 +449,236 @@ class _AppointmentSheetState extends State<AppointmentSheet> {
       when: when,
       note: note.text.trim(),
       remind: remind,
+      questions: questions,
     ));
     nav.pop();
+  }
+}
+
+// ---------- Fragen für Termine ----------
+
+String questionSummary(List<Question> qs) {
+  final open = qs.where((q) => !q.done).length;
+  if (open == 0) return '❓ ${qs.length} ${qs.length == 1 ? 'Frage' : 'Fragen'} – alle geklärt ✓';
+  return '❓ $open ${open == 1 ? 'offene Frage' : 'offene Fragen'}';
+}
+
+const questionIdeas = [
+  'Nimmt sie gut zu?',
+  'Trinkt sie genug?',
+  'Wie lange Vitamin D geben?',
+  'Ist der Schlaf so normal?',
+  'Haut / Nabel – ist das normal?',
+  'Wann ist die nächste Impfung?',
+];
+
+/// Liste mit Fragen: abhaken („gefragt“), löschen, neue hinzufügen.
+class QuestionsEditor extends StatefulWidget {
+  final List<Question> questions;
+  final VoidCallback onChanged;
+  const QuestionsEditor({super.key, required this.questions, required this.onChanged});
+
+  @override
+  State<QuestionsEditor> createState() => _QuestionsEditorState();
+}
+
+class _QuestionsEditorState extends State<QuestionsEditor> {
+  final ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    ctrl.dispose();
+    super.dispose();
+  }
+
+  void _add(String text) {
+    final t = text.trim();
+    if (t.isEmpty) return;
+    widget.questions.add(Question(text: t, by: AppStore.instance.me));
+    ctrl.clear();
+    widget.onChanged();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final qs = widget.questions;
+    final small = Theme.of(context).textTheme.bodySmall;
+    return KCard(
+      padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('❓ Fragen für den Termin',
+              style: Theme.of(context)
+                  .textTheme
+                  .titleSmall
+                  ?.copyWith(fontWeight: FontWeight.w800)),
+          if (qs.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text('Was wollt ihr fragen? Beim Termin hakt ihr ab, was geklärt ist.',
+                  style: small),
+            ),
+          for (var i = 0; i < qs.length; i++)
+            Row(
+              children: [
+                Checkbox(
+                  value: qs[i].done,
+                  onChanged: (v) {
+                    qs[i].done = v ?? false;
+                    widget.onChanged();
+                  },
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        qs[i].text,
+                        style: TextStyle(
+                          decoration: qs[i].done ? TextDecoration.lineThrough : null,
+                        ),
+                      ),
+                      if (qs[i].by != null) Text(qs[i].by!, style: small),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Frage löschen',
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                  onPressed: () {
+                    qs.removeAt(i);
+                    widget.onChanged();
+                  },
+                ),
+              ],
+            ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: ctrl,
+                  textCapitalization: TextCapitalization.sentences,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: _add,
+                  decoration: const InputDecoration(hintText: 'Neue Frage …'),
+                ),
+              ),
+              IconButton.filledTonal(
+                onPressed: () => _add(ctrl.text),
+                icon: const Icon(Icons.add_rounded),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              for (final idea in questionIdeas)
+                if (!qs.any((q) => q.text == idea))
+                  ActionChip(
+                    label: Text(idea, style: const TextStyle(fontSize: 12)),
+                    onPressed: () => _add(idea),
+                  ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Schnell eine Frage notieren – landet beim nächsten Termin (U oder eigener Termin).
+Future<void> showAddQuestion(BuildContext context) async {
+  final store = AppStore.instance;
+  final baby = store.baby;
+  if (baby == null) return;
+  final now = DateTime.now();
+
+  // Ziele sammeln: nächste offene U und kommende eigene Termine
+  final targets = <({String label, String key})>[];
+  final u = nextU(baby.birthday, store.uStatus, now);
+  if (u != null) {
+    targets.add((label: '${u.exam.code} (${u.windowText})', key: 'u:${u.exam.code}'));
+  }
+  final appts = store.appointments.where((a) => a.when.isAfter(now)).toList()
+    ..sort((a, b) => a.when.compareTo(b.when));
+  for (final a in appts) {
+    targets.add((label: '${a.title} · ${fmtDateShort(a.when)} ${fmtTime(a.when)}', key: 'a:${a.id}'));
+  }
+  if (targets.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Kein kommender Termin – leg zuerst einen Termin an.')));
+    return;
+  }
+
+  final ctrl = TextEditingController();
+  var target = targets.first.key;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setState) => AlertDialog(
+        title: const Text('Frage notieren ❓'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: ctrl,
+              autofocus: true,
+              maxLines: 3,
+              minLines: 1,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(hintText: 'z. B. Ist das Spucken normal?'),
+            ),
+            const SizedBox(height: 14),
+            const Text('Für welchen Termin?'),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final t in targets)
+                  ChoiceChip(
+                    label: Text(t.label),
+                    selected: target == t.key,
+                    onSelected: (_) => setState(() => target = t.key),
+                  ),
+              ],
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Speichern')),
+        ],
+      ),
+    ),
+  );
+  final text = ctrl.text.trim();
+  if (ok != true || text.isEmpty) return;
+  final q = Question(text: text, by: store.me);
+  if (target.startsWith('u:')) {
+    final code = target.substring(2);
+    final old = store.uStatus[code];
+    await store.setU(
+        code,
+        UStatus(
+          when: old?.when,
+          done: old?.done ?? false,
+          note: old?.note ?? '',
+          questions: [...?old?.questions, q],
+        ));
+  } else {
+    final id = target.substring(2);
+    final a = store.appointments.firstWhere((x) => x.id == id);
+    a.questions.add(q);
+    await store.saveAppointment(a);
+  }
+  if (context.mounted) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Frage notiert ✓')));
   }
 }
