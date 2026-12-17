@@ -301,6 +301,26 @@ class AppStore extends ChangeNotifier {
     await _changed();
   }
 
+  Future<void> updateDiaper(Diaper d) async {
+    final i = diapers.indexWhere((e) => e.id == d.id);
+    if (i >= 0) {
+      final old = diapers[i];
+      d.meta
+        ..createdAt = old.meta.createdAt
+        ..by = old.meta.by
+        ..editedAt = old.meta.editedAt
+        ..editedBy = old.meta.editedBy;
+      if (old.kind != d.kind || old.time != d.time) {
+        d.meta
+          ..editedAt = DateTime.now()
+          ..editedBy = me;
+      }
+      diapers[i] = d;
+    }
+    _out('diaper:${d.id}', d.toJson());
+    await _changed();
+  }
+
   Future<void> deleteDiaper(String id) async {
     diapers.removeWhere((e) => e.id == id);
     _out('diaper:$id', null);

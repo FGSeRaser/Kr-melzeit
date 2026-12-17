@@ -292,7 +292,7 @@ class SettingsScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Krümelzeit 1.3.0',
+                  const Text('Krümelzeit 1.3.1',
                       style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
                   const SizedBox(height: 4),
                   const Text('Entwickelt von FGSeRaser'),

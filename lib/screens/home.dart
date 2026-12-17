@@ -563,12 +563,7 @@ class EntryList extends StatelessWidget {
                     : _EntrySubtitle(main: null, meta: e.meta.describe(e.time)),
                 trailing: Text(fmtTime(e.time),
                     style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                onTap: () async {
-                  if (await confirm(context, 'Windel-Eintrag löschen?',
-                      '${e.label} um ${fmtTime(e.time)} Uhr wird gelöscht.')) {
-                    await AppStore.instance.deleteDiaper(e.id);
-                  }
-                },
+                onTap: () => showKSheet(context, DiaperSheet(existing: e)),
               ),
         ],
       ),

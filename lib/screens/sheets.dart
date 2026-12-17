@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../logic.dart';
 import '../models.dart';
 import '../store.dart';
+import '../theme.dart';
 import '../widgets.dart';
 
 // ---------- Mahlzeit eintragen / bearbeiten ----------
@@ -344,49 +345,178 @@ class _FeedingSheetState extends State<FeedingSheet> {
 
 // ---------- Windel ----------
 
-class DiaperSheet extends StatelessWidget {
-  const DiaperSheet({super.key});
+class DiaperSheet extends StatefulWidget {
+  final Diaper? existing;
+  const DiaperSheet({super.key, this.existing});
+
+  @override
+  State<DiaperSheet> createState() => _DiaperSheetState();
+}
+
+class _DiaperSheetState extends State<DiaperSheet> {
+  late DateTime time;
+  String? kind;
+  bool keepOpen = false;
+  final added = <Diaper>[];
+
+  @override
+  void initState() {
+    super.initState();
+    time = widget.existing?.time ?? DateTime.now();
+    kind = widget.existing?.kind;
+  }
+
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(time),
+      helpText: 'Uhrzeit der Windel',
+    );
+    if (picked == null) return;
+    final now = DateTime.now();
+    // Den gewählten Tag (Heute/Gestern) behalten; liegt die Zeit in der Zukunft → Vortag
+    var t = DateTime(time.year, time.month, time.day, picked.hour, picked.minute);
+    if (t.isAfter(now.add(const Duration(minutes: 5)))) {
+      t = DateTime(t.year, t.month, t.day - 1, picked.hour, picked.minute);
+    }
+    setState(() => time = t);
+  }
+
+  void _setDay(int daysAgo) {
+    final now = DateTime.now();
+    var t = DateTime(now.year, now.month, now.day - daysAgo, time.hour, time.minute);
+    if (t.isAfter(now)) t = now;
+    setState(() => time = t);
+  }
+
+  Future<void> _addNew(String k, String label) async {
+    final store = AppStore.instance;
+    final nav = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final d = Diaper(id: newId(), time: time, kind: k);
+    await store.addDiaper(d);
+    if (keepOpen) {
+      setState(() => added.insert(0, d));
+      return;
+    }
+    nav.pop();
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(SnackBar(
+      content: Text('$label um ${fmtTime(d.time)} Uhr eingetragen ✓'),
+      action: SnackBarAction(
+          label: 'Rückgängig', onPressed: () => store.deleteDiaper(d.id)),
+    ));
+  }
+
+  Future<void> _saveExisting() async {
+    final e = widget.existing;
+    final k = kind;
+    if (e == null || k == null) return;
+    final nav = Navigator.of(context);
+    await AppStore.instance.updateDiaper(Diaper(id: e.id, time: time, kind: k, meta: e.meta));
+    nav.pop();
+  }
+
+  Future<void> _delete() async {
+    final e = widget.existing;
+    if (e == null) return;
+    final nav = Navigator.of(context);
+    if (await confirm(context, 'Windel-Eintrag löschen?',
+        '${e.label} um ${fmtTime(e.time)} Uhr wird gelöscht.')) {
+      await AppStore.instance.deleteDiaper(e.id);
+      nav.pop();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    Widget choice(String emoji, String label, String kind) => Expanded(
-          child: KCard(
-            padding: const EdgeInsets.symmetric(vertical: 20),
-            onTap: () async {
-              final nav = Navigator.of(context);
-              final messenger = ScaffoldMessenger.of(context);
-              await AppStore.instance.addDiaper(
-                  Diaper(id: newId(), time: DateTime.now(), kind: kind));
-              nav.pop();
-              messenger.hideCurrentSnackBar();
-              messenger.showSnackBar(
-                  SnackBar(content: Text('$label eingetragen ✓')));
-            },
+    final t = Theme.of(context).textTheme;
+    final editing = widget.existing != null;
+    final now = DateTime.now();
+    final isNow = now.difference(time).inMinutes.abs() < 2;
+    void ago(int m) => setState(() => time = DateTime.now().subtract(Duration(minutes: m)));
+    final daysAgo = dayDiff(time, now);
+
+    Widget choice(String emoji, String label, String k) {
+      final selected = editing && kind == k;
+      return Expanded(
+        child: KCard(
+          padding: const EdgeInsets.symmetric(vertical: 18),
+          color: selected ? KColors.sky.withValues(alpha: 0.35) : null,
+          onTap: () => editing ? setState(() => kind = k) : _addNew(k, label),
+          child: Column(
+            children: [
+              Text(emoji, style: const TextStyle(fontSize: 32)),
+              const SizedBox(height: 6),
+              Text(label,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontWeight: FontWeight.w700)),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(editing ? 'Windel bearbeiten' : 'Windel eintragen',
+              style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+          if (editing && widget.existing!.meta.describe(widget.existing!.time).isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(widget.existing!.meta.describe(widget.existing!.time),
+                  style: t.bodySmall),
+            ),
+          const SizedBox(height: 14),
+          KCard(
+            padding: const EdgeInsets.fromLTRB(14, 8, 8, 12),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(emoji, style: const TextStyle(fontSize: 34)),
-                const SizedBox(height: 6),
-                Text(label,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                Row(
+                  children: [
+                    const Text('🕒 ', style: TextStyle(fontSize: 20)),
+                    Expanded(
+                      child: Text('${fmtDayLabel(time, now)}, ${fmtTime(time)} Uhr',
+                          style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                    ),
+                    TextButton(onPressed: _pickTime, child: const Text('Uhrzeit')),
+                  ],
+                ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('Jetzt'),
+                      selected: isNow,
+                      onSelected: (_) => setState(() => time = DateTime.now()),
+                    ),
+                    ActionChip(label: const Text('vor 30 Min'), onPressed: () => ago(30)),
+                    ActionChip(label: const Text('vor 1 Std'), onPressed: () => ago(60)),
+                    ActionChip(label: const Text('vor 2 Std'), onPressed: () => ago(120)),
+                    ChoiceChip(
+                      label: const Text('Heute'),
+                      selected: !isNow && daysAgo == 0,
+                      onSelected: (_) => _setDay(0),
+                    ),
+                    ChoiceChip(
+                      label: const Text('Gestern'),
+                      selected: daysAgo == 1,
+                      onSelected: (_) => _setDay(1),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
-        );
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('Windel eintragen',
-              style: Theme.of(context)
-                  .textTheme
-                  .headlineSmall
-                  ?.copyWith(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 14),
+          if (!editing)
+            Text('Antippen speichert mit der Uhrzeit oben:', style: t.bodySmall),
           const SizedBox(height: 6),
-          const Text('Wird mit der aktuellen Uhrzeit gespeichert.'),
-          const SizedBox(height: 16),
           Row(children: [
             choice('💧', 'Nass', 'nass'),
             const SizedBox(width: 10),
@@ -394,6 +524,51 @@ class DiaperSheet extends StatelessWidget {
             const SizedBox(width: 10),
             choice('💧💩', 'Beides', 'beides'),
           ]),
+          if (!editing) ...[
+            const SizedBox(height: 8),
+            SwitchListTile(
+              value: keepOpen,
+              onChanged: (v) => setState(() => keepOpen = v),
+              title: const Text('Mehrere nachtragen'),
+              subtitle: const Text('Fenster bleibt offen – Uhrzeit ändern, antippen, nächste'),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+            ),
+            if (added.isNotEmpty)
+              KCard(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Gerade nachgetragen (${added.length}):',
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 4),
+                    for (final d in added)
+                      Text('${d.emoji}  ${d.label} · ${fmtDayLabel(d.time, now)} ${fmtTime(d.time)} Uhr'),
+                  ],
+                ),
+              ),
+            if (added.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(),
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                child: const Text('Fertig'),
+              ),
+            ],
+          ] else ...[
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: kind == null ? null : _saveExisting,
+              icon: const Icon(Icons.check_rounded),
+              label: const Text('Speichern'),
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
+            ),
+            TextButton.icon(
+              onPressed: _delete,
+              icon: const Icon(Icons.delete_outline),
+              label: const Text('Eintrag löschen'),
+            ),
+          ],
         ],
       ),
     );
