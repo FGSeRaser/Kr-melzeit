@@ -10,7 +10,10 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/widgets.dart';
+import 'dart:io';
+
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'firebase_config.dart';
@@ -43,9 +46,22 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     '2': 'Z', 'Z': '2', '5': 'S', 'S': '5', '8': 'B', 'B': '8', 'U': 'V', 'V': 'U',
   };
   static const codeLength = 12;
-  static const _interval = Duration(seconds: 20);
+  static const _interval = Duration(seconds: 30);
 
   SharedPreferences? _prefs;
+
+  /// Eine dauerhafte Verbindung zum Server (Keep-Alive) statt für jede Anfrage
+  /// eine neue – spart DNS, TLS-Handshake und damit viele Sekunden pro Abgleich.
+  final http.Client _http = IOClient(HttpClient()
+    ..connectionTimeout = const Duration(seconds: 8)
+    ..idleTimeout = const Duration(seconds: 90));
+
+  /// true, wenn der Abgleich von Hand gestartet wurde (nur dann dreht der Kreis).
+  bool _manual = false;
+  bool get showBusy => busy && _manual;
+
+  /// Wie lange der letzte Abgleich gedauert hat.
+  Duration? lastDuration;
 
   /// Familien-Code (ohne Bindestriche). null = nicht verbunden.
   String? familyId;
@@ -128,6 +144,9 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         who = (j['who'] ?? 'Mama') as String;
         _uid = j['uid'] as String?;
         _refreshToken = j['refresh'] as String?;
+        _idToken = j['idToken'] as String?;
+        final tu = j['tokenUntil'] as String?;
+        _tokenUntil = tu == null ? null : DateTime.tryParse(tu);
         final c = j['cursor'] as String?;
         _cursor = c == null ? null : DateTime.tryParse(c);
         final ls = j['lastSync'] as String?;
@@ -154,6 +173,8 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         'who': who,
         'uid': _uid,
         'refresh': _refreshToken,
+        'idToken': _idToken,
+        'tokenUntil': _tokenUntil?.toIso8601String(),
         'cursor': _cursor?.toUtc().toIso8601String(),
         'lastSync': lastSync?.toIso8601String(),
         'pending': _pending.map((k, v) => MapEntry(k, v.toJson())),
@@ -208,7 +229,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     await _save();
     _restartTimer();
     notifyListeners();
-    return syncNow();
+    return syncNow(manual: true);
   }
 
   /// Einer bestehenden Familie beitreten. Die Daten der Familie haben Vorrang,
@@ -226,6 +247,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     _cursor = null;
     _pending.clear();
     busy = true;
+    _manual = true;
     error = null;
     errorDetail = null;
     notifyListeners();
@@ -241,7 +263,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       if (remoteKeys.isEmpty) {
         familyId = oldFamily;
         error = 'Unter diesem Code ist noch nichts gespeichert. '
-            'Auf dem anderen Handy muss unter dem Code „Alles hochgeladen ✓“ stehen. '
+            'Auf dem anderen Handy muss unter dem Code „Alles abgeglichen ✓“ stehen. '
             'Am sichersten den Code per WhatsApp schicken und hier mit „Einfügen“ übernehmen.';
         return false;
       }
@@ -260,6 +282,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       return false;
     } finally {
       busy = false;
+      _manual = false;
       await _save();
       _restartTimer();
       notifyListeners();
@@ -281,14 +304,25 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
 
   // ---------- Abgleich ----------
 
-  Future<bool> syncNow() async {
-    if (!connected || !configured || busy) return false;
+  Future<bool> syncNow({bool manual = false}) async {
+    if (!connected || !configured) return false;
+    if (busy) {
+      // Läuft schon – bei Knopfdruck wenigstens den Kreis zeigen
+      if (manual && !_manual) {
+        _manual = true;
+        notifyListeners();
+      }
+      return false;
+    }
     busy = true;
-    notifyListeners();
+    _manual = manual;
+    if (manual) notifyListeners();
+    final sw = Stopwatch()..start();
     try {
       await _ensureToken();
       await _push();
       await _pull();
+      lastDuration = sw.elapsed;
       lastSync = DateTime.now();
       error = null;
       errorDetail = null;
@@ -300,6 +334,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       return false;
     } finally {
       busy = false;
+      _manual = false;
       await _save();
       notifyListeners();
     }
@@ -344,14 +379,14 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     }
     final rt = _refreshToken;
     if (rt != null) {
-      final r = await http
+      final r = await _http
           .post(
             Uri.parse(
                 'https://securetoken.googleapis.com/v1/token?key=${FirebaseConfig.apiKey}'),
             headers: {'Content-Type': 'application/x-www-form-urlencoded'},
             body: {'grant_type': 'refresh_token', 'refresh_token': rt},
           )
-          .timeout(const Duration(seconds: 20));
+          .timeout(const Duration(seconds: 15));
       if (r.statusCode == 200) {
         final j = jsonDecode(r.body) as Map<String, dynamic>;
         _idToken = j['id_token'] as String?;
@@ -362,14 +397,14 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         return;
       }
     }
-    final r = await http
+    final r = await _http
         .post(
           Uri.parse(
               'https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${FirebaseConfig.apiKey}'),
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode({'returnSecureToken': true}),
         )
-        .timeout(const Duration(seconds: 20));
+        .timeout(const Duration(seconds: 15));
     if (r.statusCode != 200) {
       throw Exception('Anmeldung ${r.statusCode}: ${r.body}');
     }
@@ -424,13 +459,13 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
             ],
           }
       ];
-      final r = await http
+      final r = await _http
           .post(
             Uri.parse('https://firestore.googleapis.com/v1/$_db:commit'),
             headers: _headers,
             body: jsonEncode({'writes': writes}),
           )
-          .timeout(const Duration(seconds: 30));
+          .timeout(const Duration(seconds: 25));
       if (r.statusCode != 200) {
         throw Exception('Hochladen ${r.statusCode}: ${r.body}');
       }
@@ -468,14 +503,14 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         }
       };
     }
-    final r = await http
+    final r = await _http
         .post(
           Uri.parse(
               'https://firestore.googleapis.com/v1/$_db/families/$fam:runQuery'),
           headers: _headers,
           body: jsonEncode({'structuredQuery': query}),
         )
-        .timeout(const Duration(seconds: 40));
+        .timeout(const Duration(seconds: 25));
     if (r.statusCode != 200) {
       throw Exception('Abholen ${r.statusCode}: ${r.body}');
     }

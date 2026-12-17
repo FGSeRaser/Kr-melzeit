@@ -1,4 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kruemelzeit/updater.dart';
+import 'package:kruemelzeit/version.dart';
 import 'package:kruemelzeit/data.dart';
 import 'package:kruemelzeit/logic.dart';
 import 'package:kruemelzeit/models.dart';
@@ -72,5 +76,18 @@ void main() {
     expect(back.questions.single.text, 'Trinkt sie genug?');
     expect(back.questions.single.by, 'Mama');
     expect(UStatus.fromJson({}).questions, isEmpty);
+  });
+
+  test('App-Version passt zur pubspec.yaml', () {
+    final pub = File('pubspec.yaml').readAsStringSync();
+    final m = RegExp(r'^version:\s*([0-9.]+)', multiLine: true).firstMatch(pub);
+    expect(m?.group(1), appVersion);
+  });
+
+  test('Update-Vergleich', () {
+    expect(Updater.isNewer('v1.4.1-build12', '1.4.0'), isTrue);
+    expect(Updater.isNewer('v1.4.0-build12', '1.4.0'), isFalse);
+    expect(Updater.isNewer('v1.3.9-build12', '1.4.0'), isFalse);
+    expect(Updater.isNewer('v2.0.0-build1', '1.9.9'), isTrue);
   });
 }

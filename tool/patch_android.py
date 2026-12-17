@@ -47,6 +47,7 @@ def patch_manifest():
             "USE_EXACT_ALARM",
             "RECEIVE_BOOT_COMPLETED",
             "VIBRATE",
+            "REQUEST_INSTALL_PACKAGES",
             "USE_FULL_SCREEN_INTENT",
             "WAKE_LOCK",
         ]
@@ -62,6 +63,15 @@ def patch_manifest():
         1,
     )
     receivers = """
+        <provider
+            android:name="sk.fourq.otaupdate.OtaUpdateFileProvider"
+            android:authorities="${applicationId}.ota_update_provider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/filepaths" />
+        </provider>
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver" />
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
@@ -132,6 +142,17 @@ def copy_icons():
         for f in os.listdir(src):
             shutil.copy(os.path.join(src, f), os.path.join(dst, f))
             n += 1
+    xml = os.path.join(RES, "xml")
+    os.makedirs(xml, exist_ok=True)
+    write(
+        os.path.join(xml, "filepaths.xml"),
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<paths>\n'
+        '    <files-path name="internal_apk_storage" path="ota_update/" />\n'
+        '    <external-files-path name="external_apk_storage" path="." />\n'
+        '    <cache-path name="cache_apk_storage" path="." />\n'
+        '</paths>\n',
+    )
     raw = os.path.join(RES, "raw")
     os.makedirs(raw, exist_ok=True)
     write(

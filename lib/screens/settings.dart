@@ -6,7 +6,9 @@ import '../models.dart';
 import '../notifications.dart';
 import '../store.dart';
 import '../theme.dart';
+import '../version.dart';
 import '../widgets.dart';
+import 'update_card.dart';
 import 'family.dart';
 import 'onboarding.dart';
 
@@ -286,13 +288,17 @@ class SettingsScreen extends StatelessWidget {
               ),
             ),
 
+            // ---------- Updates ----------
+            const SectionTitle('🔄 Updates'),
+            const UpdateCard(always: true),
+
             // ---------- Über ----------
             const SectionTitle('💛 Über Krümelzeit'),
             KCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Krümelzeit 1.3.1',
+                  const Text('Krümelzeit $appVersion',
                       style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
                   const SizedBox(height: 4),
                   const Text('Entwickelt von FGSeRaser'),

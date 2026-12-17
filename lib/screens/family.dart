@@ -91,10 +91,14 @@ class _Connected extends StatelessWidget {
     final last = sync.lastSync;
     final err = sync.error;
     String status;
-    if (sync.busy) {
+    final dur = sync.lastDuration;
+    final durText = dur == null
+        ? ''
+        : ' (${(dur.inMilliseconds / 1000).toStringAsFixed(1).replaceAll('.', ',')} s)';
+    if (sync.showBusy) {
       status = 'Gleiche ab …';
     } else if (sync.uploaded) {
-      status = 'Alles hochgeladen ✓ · ${fmtDayLabel(last!, DateTime.now())}, ${fmtTime(last!)} Uhr';
+      status = 'Alles abgeglichen ✓ · ${fmtTime(last!)} Uhr$durText';
     } else if (err != null) {
       status = err;
     } else if (last != null) {
@@ -102,7 +106,7 @@ class _Connected extends StatelessWidget {
     } else {
       status = 'Noch nicht abgeglichen';
     }
-    if (sync.pendingCount > 0 && !sync.busy) {
+    if (sync.pendingCount > 0 && !sync.showBusy) {
       status += ' · ${sync.pendingCount} warten auf Upload';
     }
     return KCard(
@@ -121,7 +125,7 @@ class _Connected extends StatelessWidget {
                         style: const TextStyle(
                             fontWeight: FontWeight.w800, fontSize: 16)),
                     Text(status, style: t.bodySmall),
-                    if (!sync.busy && sync.errorDetail != null)
+                    if (!sync.showBusy && sync.errorDetail != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: SelectableText('Details: ${sync.errorDetail}',
@@ -130,7 +134,7 @@ class _Connected extends StatelessWidget {
                   ],
                 ),
               ),
-              if (sync.busy)
+              if (sync.showBusy)
                 const SizedBox(
                     width: 22,
                     height: 22,
@@ -141,7 +145,7 @@ class _Connected extends StatelessWidget {
           Text(
               sync.uploaded
                   ? 'Familien-Code fürs andere Handy – bereit ✓'
-                  : 'Familien-Code fürs andere Handy (erst nutzen, wenn „Alles hochgeladen ✓“ steht):',
+                  : 'Familien-Code fürs andere Handy (erst nutzen, wenn „Alles abgeglichen ✓“ steht):',
               style: t.labelLarge),
           const SizedBox(height: 6),
           InkWell(
@@ -183,7 +187,7 @@ class _Connected extends StatelessWidget {
             children: [
               Expanded(
                 child: FilledButton.tonalIcon(
-                  onPressed: sync.busy ? null : () => sync.syncNow(),
+                  onPressed: sync.showBusy ? null : () => sync.syncNow(manual: true),
                   icon: const Icon(Icons.sync_rounded),
                   label: const Text('Jetzt abgleichen'),
                 ),

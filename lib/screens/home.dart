@@ -10,6 +10,7 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'appointments.dart';
 import 'sheets.dart';
+import 'update_card.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -53,6 +54,7 @@ class _HomeScreenState extends State<HomeScreen> {
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
           children: [
+            const UpdateCard(),
             _Header(baby: baby, now: now),
             const SizedBox(height: 16),
             _NextMealCard(now: now),

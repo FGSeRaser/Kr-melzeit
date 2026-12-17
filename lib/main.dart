@@ -14,6 +14,10 @@ import 'screens/settings.dart';
 import 'store.dart';
 import 'sync.dart';
 import 'theme.dart';
+import 'updater.dart';
+
+// ignore: unused_element
+AppLifecycleListener? _lifecycle;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -22,6 +26,11 @@ Future<void> main() async {
   await Notifier.init();
   await SyncService.instance.load();
   runApp(const KruemelzeitApp());
+  // Nach Updates schauen: beim Start und wenn die App wieder geöffnet wird (max. alle 6 Std)
+  Updater.instance.check(silent: true);
+  _lifecycle = AppLifecycleListener(
+    onResume: () => Updater.instance.check(silent: true, onlyIfStale: true),
+  );
 }
 
 class KruemelzeitApp extends StatelessWidget {
