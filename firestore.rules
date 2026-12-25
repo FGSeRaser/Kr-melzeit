@@ -1,0 +1,67 @@
+rules_version = '2';
+
+// Krümelzeit – Firestore-Regeln
+// Von FGSeRaser · https://github.com/FGSeRaser
+//
+// Grundidee: Jede Familie liegt unter families/<Familien-Code>.
+// Nur Handys, die sich dort als Mitglied eingetragen haben, dürfen die
+// Einträge lesen oder schreiben. Eintragen kann sich nur, wer den
+// 12-stelligen Code kennt – Familien lassen sich nicht auflisten oder durchsuchen.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function famPath(fam) {
+      return /databases/$(database)/documents/families/$(fam);
+    }
+
+    function isMember(fam) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/families/$(fam)/members/$(request.auth.uid));
+    }
+
+    match /families/{fam} {
+      // Familie anlegen: nur mit gültigem Code, nur wenn es sie noch nicht gibt
+      allow create: if signedIn()
+        && fam.matches('^[2-9A-Z]{12}$')
+        && request.resource.data.keys().hasOnly(['createdBy', 'createdAt'])
+        && request.resource.data.createdBy == request.auth.uid;
+      allow get, delete: if isMember(fam);
+      allow list, update: if false;
+
+      // Mitglieder: jedes Handy trägt nur sich selbst ein
+      match /members/{uid} {
+        allow create, update: if signedIn()
+          && uid == request.auth.uid
+          && exists(famPath(fam))
+          && request.resource.data.keys().hasOnly(['who', 'joinedAt'])
+          && request.resource.data.who is string
+          && request.resource.data.who.size() <= 20;
+        allow get: if signedIn() && uid == request.auth.uid;
+        allow list, delete: if isMember(fam);
+      }
+
+      // Einträge (Mahlzeiten, Windeln, Termine …) – nur für Mitglieder
+      match /items/{item} {
+        allow read, delete: if isMember(fam);
+        allow create, update: if isMember(fam)
+          && request.resource.data.keys().hasOnly(
+               ['key', 'data', 'deleted', 'updatedAt', 'by', 'uid', 'serverTime'])
+          && request.resource.data.key is string
+          && request.resource.data.key.size() <= 120
+          && request.resource.data.data is string
+          && request.resource.data.data.size() <= 60000
+          && request.resource.data.uid == request.auth.uid;
+      }
+    }
+
+    // Alles andere ist gesperrt
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

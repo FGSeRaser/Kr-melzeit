@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../calendar.dart';
 import '../data.dart';
 import '../logic.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'babies.dart';
 
 class AppointmentsScreen extends StatelessWidget {
   const AppointmentsScreen({super.key});
@@ -29,6 +31,7 @@ class AppointmentsScreen extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
           children: [
             const PageHeader('Termine', 'Vorsorge und alles, was ansteht'),
+            const BabyChips(),
             FilledButton.icon(
               onPressed: () => showAddQuestion(context),
               icon: const Text('❓', style: TextStyle(fontSize: 18)),
@@ -262,6 +265,23 @@ class _USheetState extends State<USheet> {
               ],
             ),
           ),
+          if (w != null) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () => addToCalendar(
+                title: '${u.exam.code} Vorsorge${AppStore.instance.babies.length > 1 ? ' – ${AppStore.instance.baby?.displayName ?? ''}' : ''}',
+                start: w,
+                description: [
+                  u.exam.info,
+                  'Gelbes Heft und Versichertenkarte mitnehmen.',
+                  if (questions.any((q) => !q.done))
+                    'Fragen:\n${questions.where((q) => !q.done).map((q) => '• ${q.text}').join('\n')}',
+                ].join('\n\n'),
+              ),
+              icon: const Icon(Icons.event_available_rounded),
+              label: const Text('In Kalender eintragen'),
+            ),
+          ],
           const SizedBox(height: 8),
           SwitchListTile(
             value: done,
@@ -395,6 +415,20 @@ class _AppointmentSheetState extends State<AppointmentSheet> {
                 const Text('Ändern'),
               ],
             ),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => addToCalendar(
+              title: title.text.trim().isEmpty ? 'Termin' : title.text.trim(),
+              start: when,
+              description: [
+                if (note.text.trim().isNotEmpty) note.text.trim(),
+                if (questions.any((q) => !q.done))
+                  'Fragen:\n${questions.where((q) => !q.done).map((q) => '• ${q.text}').join('\n')}',
+              ].join('\n\n'),
+            ),
+            icon: const Icon(Icons.event_available_rounded),
+            label: const Text('In Kalender eintragen'),
           ),
           const SizedBox(height: 10),
           QuestionsEditor(

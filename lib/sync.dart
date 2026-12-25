@@ -20,6 +20,12 @@ import 'firebase_config.dart';
 
 typedef SyncItems = Map<String, Map<String, dynamic>?>;
 
+/// Unter dem Code gibt es (für uns) keine Familie auf dem Server.
+class _NoFamily implements Exception {
+  @override
+  String toString() => 'NoFamily';
+}
+
 class _Pending {
   final Map<String, dynamic>? data;
   final int at;
@@ -74,6 +80,12 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   String? _idToken;
   DateTime? _tokenUntil;
   DateTime? _cursor; // Serverzeit des neuesten abgeholten Eintrags
+
+  /// „<Familie>|<Nutzer-Id>“, wenn dieses Handy dort als Mitglied eingetragen ist.
+  String? _memberOf;
+
+  /// Familie, deren Familien-Dokument sicher existiert (dann nie neu anlegen).
+  String? _famOk;
   final Map<String, _Pending> _pending = {};
 
   DateTime? lastSync;
@@ -147,6 +159,8 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         _idToken = j['idToken'] as String?;
         final tu = j['tokenUntil'] as String?;
         _tokenUntil = tu == null ? null : DateTime.tryParse(tu);
+        _memberOf = j['memberOf'] as String?;
+        _famOk = j['famOk'] as String?;
         final c = j['cursor'] as String?;
         _cursor = c == null ? null : DateTime.tryParse(c);
         final ls = j['lastSync'] as String?;
@@ -176,6 +190,8 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         'idToken': _idToken,
         'tokenUntil': _tokenUntil?.toIso8601String(),
         'cursor': _cursor?.toUtc().toIso8601String(),
+        'memberOf': _memberOf,
+        'famOk': _famOk,
         'lastSync': lastSync?.toIso8601String(),
         'pending': _pending.map((k, v) => MapEntry(k, v.toJson())),
       }),
@@ -222,6 +238,8 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     familyId = _newCode();
     who = whoName;
     _cursor = null;
+    _memberOf = null;
+    _famOk = null;
     _pending.clear();
     final all = exportAll?.call() ?? <String, Map<String, dynamic>?>{};
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -257,6 +275,11 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       for (final v in codeVariants(c)) {
         familyId = v;
         _cursor = null;
+        try {
+          await _ensureMember(v, mayCreate: false);
+        } on _NoFamily {
+          continue; // gibt es nicht → nächste Schreibweise probieren
+        }
         remoteKeys = await _pull();
         if (remoteKeys.isNotEmpty) break;
       }
@@ -273,6 +296,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         if (v != null && !remoteKeys.contains(k)) _pending[k] = _Pending(v, now);
       });
       await _push();
+      _famOk = familyId;
       lastSync = DateTime.now();
       return true;
     } catch (e) {
@@ -291,6 +315,18 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Verbindung trennen. Die Einträge bleiben auf diesem Handy erhalten.
   Future<void> leave() async {
+    final fam = familyId;
+    final uid = _uid;
+    if (fam != null && uid != null && configured) {
+      try {
+        await _ensureToken();
+        await _commit([
+          {'delete': '$_db/families/$fam/members/$uid'}
+        ]);
+      } catch (_) {}
+    }
+    _memberOf = null;
+    _famOk = null;
     familyId = null;
     _cursor = null;
     _pending.clear();
@@ -320,6 +356,9 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     final sw = Stopwatch()..start();
     try {
       await _ensureToken();
+      final fam = familyId!;
+      await _ensureMember(fam, mayCreate: _famOk != fam);
+      _famOk = fam;
       await _push();
       await _pull();
       lastDuration = sw.elapsed;
@@ -327,7 +366,14 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       error = null;
       errorDetail = null;
       return true;
+    } on _NoFamily {
+      error = 'Die Familie gibt es auf dem Server nicht mehr. '
+          'Bitte „Trennen“ und neu verbinden.';
+      errorDetail = null;
+      return false;
     } catch (e) {
+      // Kein Zugriff (z. B. neue Anmeldung) → Mitgliedschaft beim nächsten Mal neu eintragen
+      if (e.toString().contains('403')) _memberOf = null;
       error = _friendly(e);
       errorDetail = _short(e);
       debugPrint('Krümelzeit-Sync: $e');
@@ -425,6 +471,128 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         'Authorization': 'Bearer $_idToken',
         'Content-Type': 'application/json',
       };
+
+  Future<http.Response> _commit(List<Map<String, dynamic>> writes) => _http
+      .post(
+        Uri.parse('https://firestore.googleapis.com/v1/$_db:commit'),
+        headers: _headers,
+        body: jsonEncode({'writes': writes}),
+      )
+      .timeout(const Duration(seconds: 25));
+
+  /// Trägt dieses Handy als Mitglied der Familie ein. Nur Mitglieder dürfen
+  /// laut Firestore-Regeln Einträge lesen und schreiben.
+  /// [mayCreate]: Familie anlegen, falls es sie noch nicht gibt (beim Erstellen
+  /// und einmalig für Familien aus älteren Versionen).
+  Future<void> _ensureMember(String fam, {required bool mayCreate}) async {
+    final uid = _uid;
+    if (uid == null) throw Exception('Keine Anmeldung');
+    if (_memberOf == '$fam|$uid') return;
+    if (mayCreate) {
+      final r = await _commit([
+        {
+          'update': {
+            'name': '$_db/families/$fam',
+            'fields': {
+              'createdBy': {'stringValue': uid}
+            },
+          },
+          'updateTransforms': [
+            {'fieldPath': 'createdAt', 'setToServerValue': 'REQUEST_TIME'}
+          ],
+          'currentDocument': {'exists': false},
+        }
+      ]);
+      // „gibt es schon“ (400/403/409) ist hier normal
+      if (r.statusCode >= 500) throw Exception('Familie ${r.statusCode}: ${r.body}');
+    }
+    final r = await _commit([
+      {
+        'update': {
+          'name': '$_db/families/$fam/members/$uid',
+          'fields': {
+            'who': {'stringValue': who}
+          },
+        },
+        'updateTransforms': [
+          {'fieldPath': 'joinedAt', 'setToServerValue': 'REQUEST_TIME'}
+        ],
+      }
+    ]);
+    if (r.statusCode == 403 || r.statusCode == 404) throw _NoFamily();
+    if (r.statusCode != 200) throw Exception('Mitglied ${r.statusCode}: ${r.body}');
+    _memberOf = '$fam|$uid';
+  }
+
+  /// Namen aller Dokumente einer Unter-Sammlung (items/members) der Familie.
+  Future<List<String>> _listDocs(String fam, String collection) async {
+    final r = await _http
+        .post(
+          Uri.parse('https://firestore.googleapis.com/v1/$_db/families/$fam:runQuery'),
+          headers: _headers,
+          body: jsonEncode({
+            'structuredQuery': {
+              'from': [
+                {'collectionId': collection}
+              ],
+              'select': {'fields': <Map<String, dynamic>>[]},
+            }
+          }),
+        )
+        .timeout(const Duration(seconds: 30));
+    if (r.statusCode != 200) throw Exception('Liste ${r.statusCode}: ${r.body}');
+    final out = <String>[];
+    for (final row in jsonDecode(r.body) as List<dynamic>) {
+      final doc = (row as Map<String, dynamic>)['document'];
+      if (doc is Map<String, dynamic> && doc['name'] is String) out.add(doc['name'] as String);
+    }
+    return out;
+  }
+
+  /// Löscht ALLE Daten der Familie auf dem Server (Einträge, Mitglieder, Familie)
+  /// und trennt dieses Handy. Die Einträge auf den Handys bleiben erhalten.
+  Future<bool> deleteServerData() async {
+    final fam = familyId;
+    if (fam == null || !configured) return false;
+    busy = true;
+    _manual = true;
+    error = null;
+    notifyListeners();
+    try {
+      await _ensureToken();
+      await _ensureMember(fam, mayCreate: false);
+      final items = await _listDocs(fam, 'items');
+      for (var i = 0; i < items.length; i += 400) {
+        final part = items.sublist(i, min(i + 400, items.length));
+        final r = await _commit([for (final n in part) {'delete': n}]);
+        if (r.statusCode != 200) throw Exception('Löschen ${r.statusCode}: ${r.body}');
+      }
+      final own = '$_db/families/$fam/members/$_uid';
+      final members = await _listDocs(fam, 'members');
+      final others = members.where((m) => !m.endsWith('/members/$_uid')).toList();
+      if (others.isNotEmpty) {
+        await _commit([for (final n in others) {'delete': n}]);
+      }
+      await _commit([
+        {'delete': '$_db/families/$fam'}
+      ]);
+      await _commit([
+        {'delete': own}
+      ]);
+      busy = false;
+      _manual = false;
+      await leave();
+      return true;
+    } catch (e) {
+      error = _friendly(e);
+      errorDetail = _short(e);
+      return false;
+    } finally {
+      busy = false;
+      _manual = false;
+      notifyListeners();
+    }
+  }
 
   static String _docId(String key) =>
       key.replaceAll(RegExp(r'[^A-Za-z0-9_\-]'), '_');

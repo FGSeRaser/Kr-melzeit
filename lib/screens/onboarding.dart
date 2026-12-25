@@ -13,7 +13,10 @@ import 'sheets.dart';
 class BabyForm extends StatefulWidget {
   final Baby? existing;
   final bool firstStart;
-  const BabyForm({super.key, this.existing, this.firstStart = false});
+
+  /// Weiteres Baby anlegen (z. B. Zwilling)
+  final bool addNew;
+  const BabyForm({super.key, this.existing, this.firstStart = false, this.addNew = false});
 
   @override
   State<BabyForm> createState() => _BabyFormState();
@@ -59,17 +62,39 @@ class _BabyFormState extends State<BabyForm> {
     final store = AppStore.instance;
     final nav = Navigator.of(context);
     final kg = parseWeight(weight.text);
+    final night = interval >= 240 ? interval : interval + 60;
+    if (widget.addNew) {
+      final b = Baby(
+        id: newId(),
+        name: name.text.trim(),
+        birthday: birthday,
+        feeding: feeding,
+        dayIntervalMin: interval,
+        nightIntervalMin: night,
+      );
+      await store.addBaby(b);
+      if (kg != null) {
+        await store.addWeight(
+            WeightEntry(id: newId(), date: DateTime.now(), kg: kg, babyId: b.id));
+      }
+      if (nav.canPop()) nav.pop();
+      return;
+    }
     if (widget.firstStart) {
       await store.updateSettings((s) {
         s.dayIntervalMin = interval;
-        s.nightIntervalMin = interval >= 240 ? interval : interval + 60;
+        s.nightIntervalMin = night;
       });
       if (kg != null) {
         await store.addWeight(WeightEntry(id: newId(), date: DateTime.now(), kg: kg));
       }
       await Notifier.requestPermissions();
     }
-    await store.setBaby(Baby(name: name.text.trim(), birthday: birthday, feeding: feeding));
+    await store.setBaby(Baby(
+        id: widget.existing?.id ?? mainBabyId,
+        name: name.text.trim(),
+        birthday: birthday,
+        feeding: feeding));
     if (!widget.firstStart && nav.canPop()) nav.pop();
   }
 
@@ -117,7 +142,7 @@ class _BabyFormState extends State<BabyForm> {
           showSelectedIcon: false,
           onSelectionChanged: (s) => setState(() => feeding = s.first),
         ),
-        if (widget.firstStart) ...[
+        if (widget.firstStart || widget.addNew) ...[
           const SizedBox(height: 18),
           Text('Aktuelles Gewicht', style: label),
           const SizedBox(height: 8),
@@ -153,7 +178,11 @@ class _BabyFormState extends State<BabyForm> {
             minimumSize: const Size.fromHeight(56),
             textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
           ),
-          child: Text(widget.firstStart ? 'Los geht’s 💛' : 'Speichern'),
+          child: Text(widget.firstStart
+              ? 'Los geht’s 💛'
+              : widget.addNew
+                  ? 'Baby hinzufügen 💛'
+                  : 'Speichern'),
         ),
       ],
     );

@@ -74,27 +74,58 @@ List<Question> _questions(dynamic raw) => raw is List
     ? raw.map((e) => Question.fromJson(e as Map<String, dynamic>)).toList()
     : <Question>[];
 
+/// Id des ersten Babys – so bleiben ältere Daten und Abgleich kompatibel.
+const mainBabyId = 'main';
+
 class Baby {
+  /// Eindeutige Id. Das erste Baby heißt immer „main“.
+  final String id;
   String name;
   DateTime birthday;
 
   /// flasche, stillen, beides
   String feeding;
 
-  Baby({required this.name, required this.birthday, this.feeding = 'flasche'});
+  // Fütter-Plan pro Baby (null = Standard aus den Einstellungen).
+  // Wichtig z. B. bei Zwillingen, die unterschiedlich trinken.
+  List<int>? presets;
+  int? dayIntervalMin;
+  int? nightIntervalMin;
+  bool? remindersOn;
+
+  Baby({
+    this.id = mainBabyId,
+    required this.name,
+    required this.birthday,
+    this.feeding = 'flasche',
+    this.presets,
+    this.dayIntervalMin,
+    this.nightIntervalMin,
+    this.remindersOn,
+  });
 
   String get displayName => name.trim().isEmpty ? 'Dein Baby' : name.trim();
 
   Map<String, dynamic> toJson() => {
+        'id': id,
         'name': name,
         'birthday': birthday.toIso8601String(),
         'feeding': feeding,
+        if (presets != null) 'presets': presets,
+        if (dayIntervalMin != null) 'dayIntervalMin': dayIntervalMin,
+        if (nightIntervalMin != null) 'nightIntervalMin': nightIntervalMin,
+        if (remindersOn != null) 'remindersOn': remindersOn,
       };
 
   factory Baby.fromJson(Map<String, dynamic> j) => Baby(
+        id: (j['id'] ?? mainBabyId) as String,
         name: (j['name'] ?? '') as String,
         birthday: _date(j['birthday']) ?? DateTime.now(),
         feeding: (j['feeding'] ?? 'flasche') as String,
+        presets: (j['presets'] as List?)?.map((e) => (e as num).toInt()).toList(),
+        dayIntervalMin: (j['dayIntervalMin'] as num?)?.toInt(),
+        nightIntervalMin: (j['nightIntervalMin'] as num?)?.toInt(),
+        remindersOn: j['remindersOn'] as bool?,
       );
 }
 
@@ -117,6 +148,7 @@ class Feeding {
   String? side;
   String note;
   EntryMeta meta;
+  String babyId;
 
   Feeding({
     required this.id,
@@ -127,6 +159,7 @@ class Feeding {
     this.side,
     this.note = '',
     EntryMeta? meta,
+    this.babyId = mainBabyId,
   }) : meta = meta ?? EntryMeta();
 
   /// Die eigentlichen Daten ohne „wer/wann eingetragen“ – zum Vergleichen.
@@ -168,6 +201,7 @@ class Feeding {
         'minutes': minutes,
         'side': side,
         'note': note,
+        'babyId': babyId,
         ...meta.toJson(),
       };
 
@@ -180,6 +214,7 @@ class Feeding {
         side: j['side'] as String?,
         note: (j['note'] ?? '') as String,
         meta: EntryMeta.fromJson(j),
+        babyId: (j['babyId'] ?? mainBabyId) as String,
       );
 }
 
@@ -191,8 +226,14 @@ class Diaper {
   String kind;
 
   EntryMeta meta;
+  String babyId;
 
-  Diaper({required this.id, required this.time, required this.kind, EntryMeta? meta})
+  Diaper(
+      {required this.id,
+      required this.time,
+      required this.kind,
+      EntryMeta? meta,
+      this.babyId = mainBabyId})
       : meta = meta ?? EntryMeta();
 
   bool get isWet => kind != 'voll';
@@ -210,13 +251,14 @@ class Diaper {
           : 'Nass + voll';
 
   Map<String, dynamic> toJson() =>
-      {'id': id, 'time': time.toIso8601String(), 'kind': kind, ...meta.toJson()};
+      {'id': id, 'time': time.toIso8601String(), 'kind': kind, 'babyId': babyId, ...meta.toJson()};
 
   factory Diaper.fromJson(Map<String, dynamic> j) => Diaper(
         id: (j['id'] ?? newId()) as String,
         time: _date(j['time']) ?? DateTime.now(),
         kind: (j['kind'] ?? 'nass') as String,
         meta: EntryMeta.fromJson(j),
+        babyId: (j['babyId'] ?? mainBabyId) as String,
       );
 }
 
@@ -226,18 +268,30 @@ class WeightEntry {
   double kg;
 
   EntryMeta meta;
+  String babyId;
 
-  WeightEntry({required this.id, required this.date, required this.kg, EntryMeta? meta})
+  WeightEntry(
+      {required this.id,
+      required this.date,
+      required this.kg,
+      EntryMeta? meta,
+      this.babyId = mainBabyId})
       : meta = meta ?? EntryMeta();
 
-  Map<String, dynamic> toJson() =>
-      {'id': id, 'date': date.toIso8601String(), 'kg': kg, ...meta.toJson()};
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'date': date.toIso8601String(),
+        'kg': kg,
+        'babyId': babyId,
+        ...meta.toJson()
+      };
 
   factory WeightEntry.fromJson(Map<String, dynamic> j) => WeightEntry(
         id: (j['id'] ?? newId()) as String,
         date: _date(j['date']) ?? DateTime.now(),
         kg: (j['kg'] as num?)?.toDouble() ?? 0,
         meta: EntryMeta.fromJson(j),
+        babyId: (j['babyId'] ?? mainBabyId) as String,
       );
 }
 

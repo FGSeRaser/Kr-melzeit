@@ -6,6 +6,7 @@ import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'babies.dart';
 
 class RoadmapScreen extends StatelessWidget {
   const RoadmapScreen({super.key});
@@ -30,6 +31,7 @@ class RoadmapScreen extends StatelessWidget {
           children: [
             PageHeader('Entwicklung',
                 'Was ${name == 'Dein Baby' ? 'dein Baby' : name} gerade alles lernt'),
+            const BabyChips(),
             _AgeHero(baby: baby, now: now, week: week, doneCount: doneCount),
             const SizedBox(height: 12),
             const InfoNote(

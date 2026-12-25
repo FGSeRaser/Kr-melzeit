@@ -21,6 +21,9 @@ class FeedingSheet extends StatefulWidget {
 
 class _FeedingSheetState extends State<FeedingSheet> {
   final store = AppStore.instance;
+
+  /// Zwillinge & Co.: dieselbe Mahlzeit zusätzlich für diese Babys eintragen
+  final Set<String> alsoFor = {};
   final note = TextEditingController();
   late String kind;
   late int ml;
@@ -35,7 +38,7 @@ class _FeedingSheetState extends State<FeedingSheet> {
     super.initState();
     final e = widget.existing;
     final last = store.lastFeeding;
-    final presets = store.settings.presets;
+    final presets = store.presets;
     kind = e?.kind ??
         (store.baby?.feeding == 'stillen' ? 'stillen' : (last?.kind ?? 'flasche'));
     ml = e?.ml ?? last?.ml ?? (presets.isNotEmpty ? presets.first : 60);
@@ -106,6 +109,24 @@ class _FeedingSheetState extends State<FeedingSheet> {
           if (kind != 'stillen') ..._amountPart(context) else ..._breastPart(context),
           const SizedBox(height: 18),
           _timePart(context),
+          if (widget.existing == null && store.babies.length > 1) ...[
+            const SizedBox(height: 12),
+            Text('Auch eintragen für:',
+                style: Theme.of(context).textTheme.labelLarge),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final b in store.babies.where((b) => b.id != store.activeId))
+                  FilterChip(
+                    label: Text(b.displayName),
+                    selected: alsoFor.contains(b.id),
+                    onSelected: (v) => setState(() => v ? alsoFor.add(b.id) : alsoFor.remove(b.id)),
+                  ),
+              ],
+            ),
+          ],
           const SizedBox(height: 14),
           TextField(
             controller: note,
@@ -173,7 +194,7 @@ class _FeedingSheetState extends State<FeedingSheet> {
         runSpacing: 8,
         alignment: WrapAlignment.center,
         children: [
-          for (final p in store.settings.presets)
+          for (final p in store.presets)
             ChoiceChip(
               label: Text('$p ml'),
               selected: ml == p,
@@ -313,11 +334,20 @@ class _FeedingSheetState extends State<FeedingSheet> {
       minutes: breast ? minutes : null,
       side: breast ? side : null,
       note: note.text.trim(),
+      babyId: widget.existing?.babyId ?? store.activeId,
     );
     final nav = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     if (widget.existing == null) {
       await store.addFeeding(f);
+      for (final other in alsoFor) {
+        await store.addFeeding(Feeding.fromJson({
+          ...f.toJson(),
+          'id': newId(),
+          'babyId': other,
+        })
+          ..meta = EntryMeta());
+      }
     } else {
       await store.updateFeeding(f);
     }
@@ -393,7 +423,7 @@ class _DiaperSheetState extends State<DiaperSheet> {
     final store = AppStore.instance;
     final nav = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    final d = Diaper(id: newId(), time: time, kind: k);
+    final d = Diaper(id: newId(), time: time, kind: k, babyId: store.activeId);
     await store.addDiaper(d);
     if (keepOpen) {
       setState(() => added.insert(0, d));
@@ -413,7 +443,8 @@ class _DiaperSheetState extends State<DiaperSheet> {
     final k = kind;
     if (e == null || k == null) return;
     final nav = Navigator.of(context);
-    await AppStore.instance.updateDiaper(Diaper(id: e.id, time: time, kind: k, meta: e.meta));
+    await AppStore.instance
+        .updateDiaper(Diaper(id: e.id, time: time, kind: k, meta: e.meta, babyId: e.babyId));
     nav.pop();
   }
 
@@ -609,5 +640,6 @@ Future<void> showWeightDialog(BuildContext context) async {
   );
   if (kg == null) return;
   await AppStore.instance
-      .addWeight(WeightEntry(id: newId(), date: DateTime.now(), kg: kg));
+      .addWeight(WeightEntry(
+          id: newId(), date: DateTime.now(), kg: kg, babyId: AppStore.instance.activeId));
 }

@@ -10,6 +10,15 @@ class Notifier {
   static final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
   static const int feedingId = 1;
+
+  /// Erinnerungs-Id der Mahlzeit pro Baby (erstes Baby behält die 1).
+  static int feedingIdFor(String babyId) =>
+      babyId == 'main' ? feedingId : 3000 + (babyId.hashCode & 0xfff);
+
+  /// Erinnerungs-Id einer U-Untersuchung pro Baby.
+  static int uIdFor(String babyId, int index) => babyId == 'main'
+      ? 100 + index
+      : 8000 + (babyId.hashCode & 0xff) * 20 + index;
   static const int testId = 99;
   static bool _ready = false;
 
@@ -31,7 +40,8 @@ class Notifier {
 
   static void _onResponse(NotificationResponse r) {
     if (r.actionId == 'snooze') {
-      AppStore.instance.snooze(15);
+      final p = r.payload;
+      AppStore.instance.snooze(15, (p == null || p.isEmpty) ? null : p);
     }
   }
 
@@ -126,7 +136,7 @@ class Notifier {
 
   static Future<void> _schedule(int id, String title, String body,
       DateTime at, NotificationDetails details,
-      {bool alarm = false}) async {
+      {bool alarm = false, String? payload}) async {
     if (!_ready) return;
     final when = tz.TZDateTime.from(at.toUtc(), tz.UTC);
     final exact = await canExact();
@@ -137,11 +147,12 @@ class Notifier {
             : AndroidScheduleMode.exactAllowWhileIdle;
     try {
       await _plugin.zonedSchedule(id, title, body, when, details,
-          androidScheduleMode: mode);
+          androidScheduleMode: mode, payload: payload);
     } catch (_) {
       try {
         await _plugin.zonedSchedule(id, title, body, when, details,
-            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle);
+            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+            payload: payload);
       } catch (_) {}
     }
   }
@@ -154,6 +165,8 @@ class Notifier {
   }
 
   static Future<void> scheduleFeeding({
+    int id = feedingId,
+    String? babyId,
     required DateTime at,
     required DateTime mealTime,
     required String name,
@@ -165,14 +178,20 @@ class Notifier {
     final body = preWarn
         ? '$name hat um ${fmtTime(mealTime)} Uhr wieder Hunger – Zeit, alles vorzubereiten.'
         : '$name hat wahrscheinlich bald Hunger (geplant: ${fmtTime(mealTime)} Uhr).';
-    await _schedule(feedingId, title, body, at, _feedingDetails(mode),
+    await _schedule(id, title, body, at, _feedingDetails(mode), payload: babyId,
         alarm: mode == 'wecker');
   }
 
-  static Future<void> scheduleSnooze(String name, String mode, DateTime at) =>
-      _schedule(feedingId, 'Erinnerung 🍼', 'Denk an die Mahlzeit von $name.',
+  static Future<void> scheduleSnooze({
+    int id = feedingId,
+    String? babyId,
+    required String name,
+    required String mode,
+    required DateTime at,
+  }) =>
+      _schedule(id, 'Erinnerung 🍼', 'Denk an die Mahlzeit von $name.',
           at, _feedingDetails(mode),
-          alarm: mode == 'wecker');
+          alarm: mode == 'wecker', payload: babyId);
 
   /// Erinnerung am Vorabend um 18 Uhr, sonst 2 Stunden vorher.
   static Future<void> scheduleAppointment(

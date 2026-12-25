@@ -6,15 +6,21 @@ Das Baby-Tagebuch für Eltern – übersichtlich, schnell und familienfreundlich
 
 ## Was die App kann
 
-- **🍼 Mahlzeiten in einem Tipp:** Schnellwahl-Mengen (z. B. 20 · 60 · 90 · 120 ml), Stillen links/rechts mit Stoppuhr, Uhrzeit „jetzt“ oder „vor 15 Min“
-- **⏰ Erinnerung an die nächste Mahlzeit:** z. B. 20 ml um 0:15 Uhr → Erinnerung um 4:15 Uhr. Abstand getrennt für Tag und Nacht, leise, normal oder als Wecker, mit Vorwarnung und „+15 Min“
-- **🟢 Trink-Ampel ohne Meckern:** bewertet nie eine einzelne Mahlzeit, sondern die letzten 24 Stunden und den Verlauf über mehrere Tage
-- **🩺 U-Untersuchungen U1–U9:** Zeiträume automatisch aus dem Geburtstag, Termin eintragen, Erinnerung am Vorabend, abhaken mit Notizen
-- **📅 Eigene Termine:** Hebamme, Kinderarzt, Impfung usw.
-- **🌱 Entwicklungs-Roadmap:** über 30 Schritte vom ersten Lächeln bis zum Trockenwerden, mit dem Namen des Babys („Mia fängt jetzt an zu verstehen, dass du nicht weg bist …“), abhaken mit Datum
-- **📊 Verlauf:** Trinkmenge der letzten 7 Tage, Gewichtskurve, Tagebuch
-- **🌙 Dunkler Modus** für die Nacht
-- Alle Daten bleiben nur auf dem Handy
+| | |
+|---|---|
+| 🍼 **Mahlzeiten in einem Tipp** | Schnellwahl-Mengen, Stillen links/rechts mit Stoppuhr, Uhrzeit „jetzt“, „vor 15 Min“ oder frei wählbar |
+| ⏰ **Erinnerung an die nächste Mahlzeit** | z. B. 20 ml um 0:15 → Erinnerung um 4:15. Tag/Nacht getrennt, leise, normal oder als Wecker, „+15 Min“ |
+| 🟢 **Trink-Ampel ohne Meckern** | bewertet nie eine einzelne Mahlzeit, sondern 24 Stunden und den Verlauf über mehrere Tage |
+| 👶👶 **Mehrere Babys** | z. B. Zwillinge: eigene Mahlzeiten, Erinnerungen, Schnellwahl, U-Termine und Roadmap pro Kind – „Auch eintragen für …“ mit einem Tipp |
+| 🧷 **Windeln** | mit Uhrzeit (auch gestern), mehrere nachtragen, bearbeiten |
+| 🩺 **U-Untersuchungen U1–U9** | Zeiträume automatisch aus dem Geburtstag, Termin, Erinnerung am Vorabend, Fragen-Liste, abhaken |
+| 📅 **Kalender** | jeden Termin mit einem Tipp in Google, Samsung, Proton, Outlook & Co. übernehmen |
+| ❓ **Fragen für den Arzt** | schnell notieren, beim Termin abhaken |
+| 🌱 **Entwicklungs-Roadmap** | über 30 Schritte mit dem Namen des Babys („Mia fängt jetzt an zu verstehen, dass du nicht weg bist …“) |
+| 👨‍👩‍👧 **Familie verbinden** | Mama, Papa, Oma, Opa, Tante … sehen alle Einträge – mit „wer hat wann eingetragen“ |
+| 🔄 **Updates in der App** | neue Version mit einem Tipp installieren |
+| 🌙 **Dunkler Modus** | fürs Fläschchen um 3 Uhr nachts |
+| 🔒 **Datenschutz** | alles lokal, Abgleich nur nach Einwilligung, keine Werbung, kein Tracking – [Datenschutzerklärung](PRIVACY.md) |
 
 > Krümelzeit gibt grobe Orientierung und ersetzt keine Beratung durch Hebamme oder Kinderarzt.
 
@@ -39,3 +45,18 @@ flutter build apk --release
 ```
 
 Die App wird immer mit dem Schlüssel `tool/kruemelzeit.jks` signiert. Neue Versionen lassen sich deshalb direkt über die alte installieren, ohne dass Daten verloren gehen.
+
+## 🔐 Firebase einrichten (für „Familie verbinden“)
+
+Die Regeln in [`firestore.rules`](firestore.rules) sorgen dafür, dass nur verbundene Handys die Einträge ihrer Familie lesen und schreiben können:
+
+- Familien lassen sich nicht auflisten oder durchsuchen – man braucht den 12-stelligen Code.
+- Jedes Handy trägt sich als Mitglied ein. Nur Mitglieder sehen die Einträge.
+- Einträge werden auf Format und Größe geprüft, alles andere ist gesperrt.
+
+**Einspielen:** Firebase-Konsole → *Firestore Database* → *Regeln* → Inhalt von `firestore.rules` einfügen → *Veröffentlichen*.
+Wichtig: Erst **alle verbundenen Handys auf Version 1.5.0 oder neuer** aktualisieren und einmal öffnen (sie tragen sich dann als Mitglied ein), danach die Regeln veröffentlichen.
+
+---
+
+Von **[FGSeRaser](https://github.com/FGSeRaser)** · mit 💛 für alle müden Eltern

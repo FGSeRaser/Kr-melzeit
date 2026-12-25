@@ -8,6 +8,7 @@ import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'home.dart';
+import 'babies.dart';
 import 'sheets.dart';
 
 class HistoryScreen extends StatelessWidget {
@@ -45,6 +46,7 @@ class HistoryScreen extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
           children: [
             const PageHeader('Verlauf', 'Die letzten Tage auf einen Blick'),
+            const BabyChips(),
             KCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

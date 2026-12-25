@@ -9,6 +9,7 @@ import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'appointments.dart';
+import 'babies.dart';
 import 'sheets.dart';
 import 'update_card.dart';
 
@@ -56,7 +57,8 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             const UpdateCard(),
             _Header(baby: baby, now: now),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
+            const BabyChips(),
             _NextMealCard(now: now),
             const SizedBox(height: 14),
             const _QuickAdd(),
@@ -124,7 +126,7 @@ class _NextMealCard extends StatelessWidget {
     final store = AppStore.instance;
     final last = store.lastFeeding;
     final next = store.nextFeedingTime;
-    final on = store.settings.remindersOn;
+    final on = store.remindersOn;
     final t = Theme.of(context).textTheme;
 
     String big;
@@ -173,6 +175,15 @@ class _NextMealCard extends StatelessWidget {
                     style: const TextStyle(color: Colors.white70),
                   ),
                 ],
+                for (final other in store.babies.where((b) => b.id != store.activeId))
+                  if (store.nextFeedingFor(other.id) != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        '${other.displayName}: ca. ${fmtTime(store.nextFeedingFor(other.id)!)} Uhr',
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                      ),
+                    ),
               ],
             ),
           ),
@@ -263,7 +274,7 @@ class _QuickAddState extends State<_QuickAdd> {
     final store = AppStore.instance;
     final baby = store.baby;
     final last = store.lastFeeding;
-    final presets = store.settings.presets;
+    final presets = store.presets;
     final breast = baby?.feeding == 'stillen' ||
         (baby?.feeding == 'beides' && last?.kind == 'stillen');
     final lastMl = last?.ml;

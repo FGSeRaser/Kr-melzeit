@@ -90,4 +90,15 @@ void main() {
     expect(Updater.isNewer('v1.3.9-build12', '1.4.0'), isFalse);
     expect(Updater.isNewer('v2.0.0-build1', '1.9.9'), isTrue);
   });
+
+  test('Mehrere Babys: Id und Fütter-Plan bleiben erhalten', () {
+    final b = Baby(id: 'x1', name: 'Noah', birthday: DateTime(2026, 12, 10), dayIntervalMin: 150, presets: [30, 50]);
+    final back = Baby.fromJson(b.toJson());
+    expect(back.id, 'x1');
+    expect(back.dayIntervalMin, 150);
+    expect(back.presets, [30, 50]);
+    // Alte Daten ohne Id gehören zum ersten Baby
+    expect(Baby.fromJson({'name': 'Malia', 'birthday': '2026-12-10T00:00:00.000'}).id, mainBabyId);
+    expect(Feeding.fromJson({'id': '1', 'time': '2026-12-16T11:53:00.000', 'kind': 'flasche'}).babyId, mainBabyId);
+  });
 }

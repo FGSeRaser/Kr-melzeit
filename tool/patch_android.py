@@ -54,6 +54,15 @@ def patch_manifest():
     )
     if "<application" not in m:
         fail("<application> nicht gefunden")
+    # Kalender-App öffnen dürfen (Android 11+)
+    cal = ('<intent>\n'
+           '            <action android:name="android.intent.action.INSERT" />\n'
+           '            <data android:mimeType="vnd.android.cursor.item/event" />\n'
+           '        </intent>')
+    if "<queries>" in m:
+        m = m.replace("<queries>", "<queries>\n        " + cal, 1)
+    else:
+        m = m.replace("<application", "<queries>\n        " + cal + "\n    </queries>\n    <application", 1)
     m = m.replace("<application", perms + "\n    <application", 1)
     if 'android:name=".MainActivity"' not in m:
         fail("MainActivity nicht gefunden")

@@ -10,7 +10,9 @@ import '../version.dart';
 import '../widgets.dart';
 import 'update_card.dart';
 import 'family.dart';
+import 'babies.dart';
 import 'onboarding.dart';
+import 'privacy.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -24,6 +26,7 @@ class SettingsScreen extends StatelessWidget {
         final baby = store.baby;
         if (baby == null) return const SizedBox();
         final s = store.settings;
+        final plan = store.planFor(baby);
         Future<void> upd(void Function(AppSettings s) f) => store.updateSettings(f);
 
         return ListView(
@@ -32,41 +35,18 @@ class SettingsScreen extends StatelessWidget {
             const PageHeader('Mehr', 'Alles so einstellen, wie es für euch passt'),
 
             // ---------- Baby ----------
-            const SectionTitle('👶 Baby'),
-            KCard(
-              onTap: () => showKSheet(
-                context,
-                SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-                  child: BabyForm(existing: baby),
-                ),
-              ),
-              child: Row(
-                children: [
-                  const EmojiBubble(emoji: '👶', color: KColors.peach),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(baby.displayName,
-                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                        Text('Geboren am ${fmtDate(baby.birthday)} · '
-                            '${baby.feeding == 'flasche' ? 'Fläschchen' : baby.feeding == 'stillen' ? 'Stillen' : 'Fläschchen & Stillen'}'),
-                      ],
-                    ),
-                  ),
-                  const Icon(Icons.edit_outlined),
-                ],
-              ),
-            ),
+            const SectionTitle('👶 Babys'),
+            const BabiesCard(),
 
             // ---------- Mama & Papa ----------
-            const SectionTitle('👨‍👩‍👧 Mama & Papa verbinden'),
+            const SectionTitle('👨‍👩‍👧 Familie verbinden (Mama, Papa, Oma …)'),
             const FamilyCard(),
 
             // ---------- Schnellwahl ----------
-            const SectionTitle('⚡ Schnellwahl-Mengen'),
+            SectionTitle(store.babies.length > 1
+                ? '⚡ Schnellwahl & Erinnerung für ${baby.displayName}'
+                : '⚡ Schnellwahl-Mengen'),
+            const BabyChips(),
             KCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -77,34 +57,28 @@ class SettingsScreen extends StatelessWidget {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      for (var i = 0; i < s.presets.length; i++)
+                      for (var i = 0; i < store.presets.length; i++)
                         GestureDetector(
-                          onLongPress: () => upd((x) => x.presets.removeAt(i)),
+                          onLongPress: () => store.updatePlan((b) => b.presets!.removeAt(i)),
                           child: ActionChip(
                             avatar: const Text('🍼'),
-                            label: Text('${s.presets[i]} ml'),
+                            label: Text('${store.presets[i]} ml'),
                             onPressed: () async {
-                              final v = await _askMl(context, s.presets[i]);
+                              final v = await _askMl(context, store.presets[i]);
                               if (v != null) {
-                                await upd((x) {
-                                  x.presets[i] = v;
-                                  x.presets.sort();
-                                });
+                                await store.updatePlan((b) => b.presets![i] = v);
                               }
                             },
                           ),
                         ),
-                      if (s.presets.length < 6)
+                      if (store.presets.length < 6)
                         ActionChip(
                           avatar: const Icon(Icons.add_rounded, size: 18),
                           label: const Text('Menge'),
                           onPressed: () async {
                             final v = await _askMl(context, null);
                             if (v != null) {
-                              await upd((x) {
-                                x.presets.add(v);
-                                x.presets.sort();
-                              });
+                              await store.updatePlan((b) => b.presets!.add(v));
                             }
                           },
                         ),
@@ -123,11 +97,14 @@ class SettingsScreen extends StatelessWidget {
                 children: [
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    value: s.remindersOn,
+                    value: store.remindersOn,
                     onChanged: (v) => store.setRemindersOn(v),
-                    title: const Text('Erinnerungen',
-                        style: TextStyle(fontWeight: FontWeight.w700)),
-                    subtitle: Text(s.remindersOn ? 'An' : 'Aus'),
+                    title: Text(
+                        store.babies.length > 1
+                            ? 'Erinnerungen für ${baby.displayName}'
+                            : 'Erinnerungen',
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: Text(store.remindersOn ? 'An' : 'Aus'),
                   ),
                   const SizedBox(height: 4),
                   const Text('Wie soll erinnert werden?'),
@@ -145,15 +122,15 @@ class SettingsScreen extends StatelessWidget {
                   const SizedBox(height: 16),
                   _Stepper(
                     label: '☀️ Abstand tagsüber',
-                    value: fmtMinutes(s.dayIntervalMin),
-                    onMinus: () => upd((x) => x.dayIntervalMin = (x.dayIntervalMin - 15).clamp(30, 600).toInt()),
-                    onPlus: () => upd((x) => x.dayIntervalMin = (x.dayIntervalMin + 15).clamp(30, 600).toInt()),
+                    value: fmtMinutes(plan.dayIntervalMin),
+                    onMinus: () => store.updatePlan((b) => b.dayIntervalMin = (b.dayIntervalMin! - 15).clamp(30, 600).toInt()),
+                    onPlus: () => store.updatePlan((b) => b.dayIntervalMin = (b.dayIntervalMin! + 15).clamp(30, 600).toInt()),
                   ),
                   _Stepper(
                     label: '🌙 Abstand nachts',
-                    value: fmtMinutes(s.nightIntervalMin),
-                    onMinus: () => upd((x) => x.nightIntervalMin = (x.nightIntervalMin - 15).clamp(30, 720).toInt()),
-                    onPlus: () => upd((x) => x.nightIntervalMin = (x.nightIntervalMin + 15).clamp(30, 720).toInt()),
+                    value: fmtMinutes(plan.nightIntervalMin),
+                    onMinus: () => store.updatePlan((b) => b.nightIntervalMin = (b.nightIntervalMin! - 15).clamp(30, 720).toInt()),
+                    onPlus: () => store.updatePlan((b) => b.nightIntervalMin = (b.nightIntervalMin! + 15).clamp(30, 720).toInt()),
                   ),
                   ListTile(
                     contentPadding: EdgeInsets.zero,
@@ -309,7 +286,13 @@ class SettingsScreen extends StatelessWidget {
                     icon: const Icon(Icons.open_in_new_rounded),
                     label: const Text('github.com/FGSeRaser'),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 4),
+                  TextButton.icon(
+                    onPressed: () => openPrivacy(context),
+                    icon: const Icon(Icons.privacy_tip_outlined),
+                    label: const Text('Datenschutzerklärung'),
+                  ),
+                  const SizedBox(height: 8),
                   Text(
                     'Krümelzeit ist ein Tagebuch und gibt grobe Orientierung. Es ersetzt keine Beratung durch Hebamme oder Kinderarzt.',
                     style: Theme.of(context).textTheme.bodySmall,

@@ -9,6 +9,7 @@ import '../logic.dart';
 import '../sync.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'privacy.dart';
 
 /// Karte unter „Mehr“: Verbindung anlegen, beitreten, Status, trennen.
 class FamilyCard extends StatelessWidget {
@@ -207,6 +208,27 @@ class _Connected extends StatelessWidget {
               ),
             ],
           ),
+          TextButton.icon(
+            onPressed: sync.showBusy
+                ? null
+                : () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    if (await confirm(
+                        context,
+                        'Alle Daten auf dem Server löschen?',
+                        'Alle Einträge eurer Familie werden aus Google Firebase gelöscht und die Verbindung '
+                            'wird für beide Handys beendet. Die Einträge auf den Handys bleiben erhalten.',
+                        ok: 'Endgültig löschen')) {
+                      final ok = await sync.deleteServerData();
+                      messenger.showSnackBar(SnackBar(
+                          content: Text(ok
+                              ? 'Server-Daten gelöscht ✓ – die Verbindung ist beendet.'
+                              : (sync.error ?? 'Löschen hat nicht geklappt.'))));
+                    }
+                  },
+            icon: const Icon(Icons.delete_forever_outlined, size: 18),
+            label: const Text('Alle Daten auf dem Server löschen'),
+          ),
         ],
       ),
     );
@@ -221,21 +243,61 @@ class _Connected extends StatelessWidget {
 
 // ---------- Dialoge ----------
 
+/// Wer benutzt dieses Handy? Mama, Papa, Oma, Opa, Tante … oder ein eigener Name.
+const whoOptions = ['Mama', 'Papa', 'Oma', 'Opa', 'Tante', 'Onkel', 'Geschwister', 'Babysitter'];
+const whoEmoji = {
+  'Mama': '👩', 'Papa': '👨', 'Oma': '👵', 'Opa': '👴', 'Tante': '👩‍🦰',
+  'Onkel': '🧔', 'Geschwister': '🧒', 'Babysitter': '🧑‍🍼',
+};
+
 class _WhoPicker extends StatelessWidget {
   final String value;
   final ValueChanged<String> onChanged;
   const _WhoPicker({required this.value, required this.onChanged});
 
+  Future<void> _custom(BuildContext context) async {
+    final ctrl = TextEditingController(text: whoOptions.contains(value) ? '' : value);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Eigener Name'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          maxLength: 20,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(hintText: 'z. B. Lisa oder Tagesmutter'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Abbrechen')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+              child: const Text('OK')),
+        ],
+      ),
+    );
+    if (name != null && name.isNotEmpty) onChanged(name);
+  }
+
   @override
   Widget build(BuildContext context) {
-    return SegmentedButton<String>(
-      segments: const [
-        ButtonSegment(value: 'Mama', label: Text('👩 Mama')),
-        ButtonSegment(value: 'Papa', label: Text('👨 Papa')),
+    final custom = !whoOptions.contains(value);
+    return Wrap(
+      spacing: 6,
+      runSpacing: 4,
+      children: [
+        for (final w in whoOptions)
+          ChoiceChip(
+            label: Text('${whoEmoji[w]} $w'),
+            selected: value == w,
+            onSelected: (_) => onChanged(w),
+          ),
+        ChoiceChip(
+          label: Text(custom ? '✏️ $value' : '✏️ Eigener Name'),
+          selected: custom,
+          onSelected: (_) => _custom(context),
+        ),
       ],
-      selected: {value},
-      showSelectedIcon: false,
-      onSelectionChanged: (s) => onChanged(s.first),
     );
   }
 }
@@ -243,6 +305,7 @@ class _WhoPicker extends StatelessWidget {
 Future<void> showCreateFamily(BuildContext context) async {
   final sync = SyncService.instance;
   var who = sync.who;
+  var consent = false;
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => StatefulBuilder(
@@ -252,12 +315,14 @@ Future<void> showCreateFamily(BuildContext context) async {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('Wer benutzt dieses Handy?'),
+            const Text('Wer benutzt dieses Handy? (Mama, Papa, Oma, Opa …)'),
             const SizedBox(height: 10),
             _WhoPicker(value: who, onChanged: (v) => setState(() => who = v)),
             const SizedBox(height: 12),
             const Text(
                 'Danach bekommst du einen Code. Den tippt ihr auf dem anderen Handy unter „Mehr“ ein.'),
+            const SizedBox(height: 8),
+            ConsentBox(value: consent, onChanged: (v) => setState(() => consent = v)),
           ],
         ),
         actions: [
@@ -265,7 +330,7 @@ Future<void> showCreateFamily(BuildContext context) async {
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('Abbrechen')),
           FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
+              onPressed: consent ? () => Navigator.pop(ctx, true) : null,
               child: const Text('Erstellen')),
         ],
       ),
@@ -287,6 +352,7 @@ Future<bool> showJoinFamily(BuildContext context) async {
   var who = sync.who == 'Mama' ? 'Papa' : 'Mama';
   String? err;
   var busy = false;
+  var consent = false;
   final result = await showDialog<bool>(
     context: context,
     barrierDismissible: false,
@@ -325,9 +391,11 @@ Future<bool> showJoinFamily(BuildContext context) async {
               ),
             ),
             const SizedBox(height: 14),
-            const Text('Wer benutzt dieses Handy?'),
+            const Text('Wer benutzt dieses Handy? (Mama, Papa, Oma, Opa …)'),
             const SizedBox(height: 8),
             _WhoPicker(value: who, onChanged: (v) => setState(() => who = v)),
+            const SizedBox(height: 6),
+            ConsentBox(value: consent, onChanged: (v) => setState(() => consent = v)),
             if (busy) ...[
               const SizedBox(height: 14),
               const LinearProgressIndicator(),
@@ -339,7 +407,7 @@ Future<bool> showJoinFamily(BuildContext context) async {
               onPressed: busy ? null : () => Navigator.pop(ctx, false),
               child: const Text('Abbrechen')),
           FilledButton(
-            onPressed: busy
+            onPressed: busy || !consent
                 ? null
                 : () async {
                     final nav = Navigator.of(ctx);
